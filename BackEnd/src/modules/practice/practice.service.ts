@@ -8,6 +8,7 @@ import { CreateExamDto } from './dto/create-exam.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserStats } from '../users/entities/user-stats.entity';
+import { RedisCacheService } from '../../common/cache/redis-cache.service';
 
 @Injectable()
 export class PracticeService implements OnModuleInit {
@@ -18,6 +19,7 @@ export class PracticeService implements OnModuleInit {
     private readonly attemptModel: Model<ExamAttemptDocument>,
     @InjectRepository(UserStats)
     private readonly userStatsRepository: Repository<UserStats>,
+    private readonly cacheService: RedisCacheService,
   ) {}
 
   async onModuleInit() {
@@ -215,15 +217,22 @@ export class PracticeService implements OnModuleInit {
    * Lấy danh sách đề thi
    */
   async getExams(grade?: number, subject?: string) {
-    const filter: Record<string, unknown> = {};
-    if (grade) filter.grade = Number(grade);
-    if (subject && subject !== 'Tất cả') filter.subject = subject;
+    const gradeKey = grade ? Number(grade) : 'all';
+    const subjectKey = subject && subject !== 'Tất cả' ? subject : 'all';
+    const cacheKey = `practice:exams:grade=${gradeKey}:subject=${subjectKey}`;
 
-    return this.examModel
-      .find(filter)
-      .select('-questions.correctIndex -questions.explanation')
-      .sort({ grade: -1, createdAt: -1 })
-      .exec();
+    return this.cacheService.getOrSet(cacheKey, 300, async () => {
+      const filter: Record<string, unknown> = {};
+      if (grade) filter.grade = Number(grade);
+      if (subject && subject !== 'Tất cả') filter.subject = subject;
+
+      return this.examModel
+        .find(filter)
+        .select('-questions.correctIndex -questions.explanation')
+        .sort({ grade: -1, createdAt: -1 })
+        .lean()
+        .exec();
+    });
   }
 
   /**
@@ -267,6 +276,7 @@ export class PracticeService implements OnModuleInit {
     });
 
     await exam.save();
+    await this.cacheService.delByPrefix('practice:exams:');
     return {
       message: `Tạo đề thi "${exam.title}" thành công!`,
       exam,
@@ -281,6 +291,10 @@ export class PracticeService implements OnModuleInit {
     if (!deleted) {
       throw new NotFoundException(`Không tìm thấy đề thi với mã: ${examId}`);
     }
+    await Promise.all([
+      this.cacheService.delByPrefix('practice:exams:'),
+      this.cacheService.del(`practice:exam:${examId}:hide=1`, `practice:exam:${examId}:hide=0`),
+    ]);
     return { message: `Đã xoá đề thi "${deleted.title}" thành công` };
   }
 
@@ -288,14 +302,19 @@ export class PracticeService implements OnModuleInit {
    * Lấy chi tiết đề thi (che đáp án đúng nếu đang chuẩn bị làm bài)
    */
   async getExamById(examId: string, hideAnswers = true) {
+    const cacheKey = `practice:exam:${examId}:hide=${hideAnswers ? 1 : 0}`;
+    const cached = await this.cacheService.get<Exam>(cacheKey);
+    if (cached) return cached;
+
     const query = this.examModel.findOne({ examId });
     if (hideAnswers) {
       query.select('-questions.correctIndex -questions.explanation');
     }
-    const exam = await query.exec();
+    const exam = await query.lean().exec();
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi với mã: ${examId}`);
     }
+    await this.cacheService.set(cacheKey, exam, 300);
     return exam;
   }
 
@@ -372,6 +391,7 @@ export class PracticeService implements OnModuleInit {
       stats.lightningPoints += bonusXP;
     }
     await this.userStatsRepository.save(stats);
+    await this.cacheService.delByPrefix('gamification:leaderboard:');
 
     return {
       message: `Hoàn thành bài thi! Bạn đạt ${scaledScore}/10 điểm (+${bonusXP} XP) ⚡`,

@@ -11,6 +11,7 @@ import { AskTutorDto } from './dto/ask-tutor.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserStats } from '../users/entities/user-stats.entity';
+import { RedisCacheService } from '../../common/cache/redis-cache.service';
 
 @Injectable()
 export class StudyService implements OnModuleInit {
@@ -28,6 +29,7 @@ export class StudyService implements OnModuleInit {
     @InjectRepository(UserStats)
     private readonly userStatsRepository: Repository<UserStats>,
     private readonly configService: ConfigService,
+    private readonly cacheService: RedisCacheService,
   ) {
     const apiKey = this.configService.get<string>('GEMINI_API_KEY')?.trim();
     this.geminiModel =
@@ -284,20 +286,32 @@ Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
    * Lấy danh sách khoá học, hỗ trợ lọc theo khối lớp và môn học
    */
   async getCourses(grade?: number, subject?: string) {
-    const filter: Record<string, unknown> = {};
-    if (grade) filter.grade = Number(grade);
-    if (subject && subject !== 'Tất cả') filter.subject = subject;
+    const gradeKey = grade ? Number(grade) : 'all';
+    const subjectKey = subject && subject !== 'Tất cả' ? subject : 'all';
+    const cacheKey = `study:courses:grade=${gradeKey}:subject=${subjectKey}`;
 
-    return this.courseModel.find(filter).sort({ grade: -1, title: 1 }).exec();
+    return this.cacheService.getOrSet(cacheKey, 600, async () => {
+      const filter: Record<string, unknown> = {};
+      if (grade) filter.grade = Number(grade);
+      if (subject && subject !== 'Tất cả') filter.subject = subject;
+
+      return this.courseModel.find(filter).sort({ grade: -1, title: 1 }).lean().exec();
+    });
   }
 
   /**
    * Lấy chi tiết khoá học theo Slug
    */
   async getCourseBySlug(slug: string, userId?: number) {
-    const course = await this.courseModel.findOne({ slug }).exec();
+    const cacheKey = `study:course:${slug}`;
+    let course = await this.cacheService.get<Course>(cacheKey);
     if (!course) {
-      throw new NotFoundException(`Không tìm thấy khoá học với slug: ${slug}`);
+      const found = await this.courseModel.findOne({ slug }).lean().exec();
+      if (!found) {
+        throw new NotFoundException(`Không tìm thấy khoá học với slug: ${slug}`);
+      }
+      course = found;
+      await this.cacheService.set(cacheKey, course, 600);
     }
 
     let progressList: UserProgress[] = [];
@@ -315,9 +329,15 @@ Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
    * Lấy chi tiết một bài học (gồm 4 phần: Lý thuyết, Flashcard, Bài tập, Lỗi sai)
    */
   async getLessonById(lessonId: string, userId?: number) {
-    const lesson = await this.lessonModel.findOne({ lessonId }).exec();
+    const cacheKey = `study:lesson:${lessonId}`;
+    let lesson = await this.cacheService.get<Lesson>(cacheKey);
     if (!lesson) {
-      throw new NotFoundException(`Không tìm thấy bài học với mã: ${lessonId}`);
+      const found = await this.lessonModel.findOne({ lessonId }).lean().exec();
+      if (!found) {
+        throw new NotFoundException(`Không tìm thấy bài học với mã: ${lessonId}`);
+      }
+      lesson = found;
+      await this.cacheService.set(cacheKey, lesson, 600);
     }
 
     let userProgress: UserProgress | null = null;
@@ -386,6 +406,7 @@ Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
         stats.lightningPoints += bonusXP;
       }
       await this.userStatsRepository.save(stats);
+      await this.cacheService.delByPrefix('gamification:leaderboard:');
     }
 
     return {

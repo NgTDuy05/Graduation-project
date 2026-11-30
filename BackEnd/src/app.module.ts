@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { MongooseModule } from '@nestjs/mongoose';
 import { getTypeOrmConfig, getMongooseConfig } from './config/database.config';
+import { RedisCacheModule } from './common/cache/redis-cache.module';
 import { UsersModule } from './modules/users/users.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { GamificationModule } from './modules/gamification/gamification.module';
@@ -19,6 +20,7 @@ import { ParentModule } from './modules/parent/parent.module';
       isGlobal: true,
       envFilePath: '.env',
     }),
+    RedisCacheModule,
     TypeOrmModule.forRootAsync({
       useFactory: () => getTypeOrmConfig(),
     }),

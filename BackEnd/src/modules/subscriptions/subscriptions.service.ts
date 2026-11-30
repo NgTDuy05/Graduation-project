@@ -3,12 +3,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Subscription, PlanType } from './entities/subscription.entity';
 import { UpgradeSubscriptionDto } from './dto/upgrade-subscription.dto';
+import { RedisCacheService } from '../../common/cache/redis-cache.service';
 
 @Injectable()
 export class SubscriptionsService {
   constructor(
     @InjectRepository(Subscription)
     private readonly subscriptionRepository: Repository<Subscription>,
+    private readonly cacheService: RedisCacheService,
   ) {}
 
   /**
@@ -50,6 +52,19 @@ export class SubscriptionsService {
    * Lấy gói đăng ký hiện tại của người dùng (tự cấp FREE nếu chưa có)
    */
   async getMySubscription(userId: number) {
+    const cacheKey = `subscriptions:user:${userId}`;
+    const cached = await this.cacheService.get<{ current: Subscription; history: Subscription[] }>(
+      cacheKey,
+    );
+    if (
+      cached &&
+      (cached.current.planType !== PlanType.PRO ||
+        !cached.current.endDate ||
+        new Date(cached.current.endDate) >= new Date())
+    ) {
+      return cached;
+    }
+
     let activeSub = await this.subscriptionRepository.findOne({
       where: { userId, isActive: true },
       order: { createdAt: 'DESC' },
@@ -91,10 +106,12 @@ export class SubscriptionsService {
       take: 10,
     });
 
-    return {
+    const result = {
       current: activeSub,
       history,
     };
+    await this.cacheService.set(cacheKey, result, 120);
+    return result;
   }
 
   /**
@@ -129,6 +146,7 @@ export class SubscriptionsService {
     });
 
     await this.subscriptionRepository.save(newSub);
+    await this.cacheService.del(`subscriptions:user:${userId}`);
 
     return {
       message: `Kích hoạt gói Unilearn PRO (${months} tháng) thành công! 🎉`,
@@ -154,6 +172,7 @@ export class SubscriptionsService {
     });
 
     await this.subscriptionRepository.save(freeSub);
+    await this.cacheService.del(`subscriptions:user:${userId}`);
 
     return {
       message: 'Đã chuyển tài khoản về gói Miễn phí (FREE).',

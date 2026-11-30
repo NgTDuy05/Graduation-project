@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserStats } from '../users/entities/user-stats.entity';
 import { User } from '../users/entities/user.entity';
+import { RedisCacheService } from '../../common/cache/redis-cache.service';
 
 @Injectable()
 export class GamificationService {
@@ -11,32 +12,39 @@ export class GamificationService {
     private readonly userStatsRepository: Repository<UserStats>,
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
+    private readonly cacheService: RedisCacheService,
   ) {}
 
   /**
    * Lấy Bảng xếp hạng Top học sinh có điểm tia sét cao nhất
    */
   async getLeaderboard(limit = 10) {
-    const topStats = await this.userStatsRepository
-      .createQueryBuilder('stats')
-      .innerJoinAndSelect('stats.user', 'user')
-      .where('user.role = :role', { role: 'HOC_SINH' })
-      .orderBy('stats.lightningPoints', 'DESC')
-      .addOrderBy('stats.streakDays', 'DESC')
-      .take(limit)
-      .getMany();
+    return this.cacheService.getOrSet(
+      `gamification:leaderboard:${limit}`,
+      60,
+      async () => {
+        const topStats = await this.userStatsRepository
+          .createQueryBuilder('stats')
+          .innerJoinAndSelect('stats.user', 'user')
+          .where('user.role = :role', { role: 'HOC_SINH' })
+          .orderBy('stats.lightningPoints', 'DESC')
+          .addOrderBy('stats.streakDays', 'DESC')
+          .take(limit)
+          .getMany();
 
-    return topStats.map((item, index) => ({
-      rank: index + 1,
-      userId: item.userId,
-      fullName: item.user.fullName,
-      username: item.user.username,
-      avatarUrl: item.user.avatarUrl,
-      studentCode: item.user.studentCode,
-      streakDays: item.streakDays,
-      lightningPoints: item.lightningPoints,
-      rankTier: item.rankTier,
-    }));
+        return topStats.map((item, index) => ({
+          rank: index + 1,
+          userId: item.userId,
+          fullName: item.user.fullName,
+          username: item.user.username,
+          avatarUrl: item.user.avatarUrl,
+          studentCode: item.user.studentCode,
+          streakDays: item.streakDays,
+          lightningPoints: item.lightningPoints,
+          rankTier: item.rankTier,
+        }));
+      },
+    );
   }
 
   /**
@@ -167,6 +175,7 @@ export class GamificationService {
     }
 
     await this.userStatsRepository.save(stats);
+    await this.cacheService.delByPrefix('gamification:leaderboard:');
 
     return {
       message: `Điểm danh thành công! +${pointsAdded} Điểm tia sét ⚡`,
