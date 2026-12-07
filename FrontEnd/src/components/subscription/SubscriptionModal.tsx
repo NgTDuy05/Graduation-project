@@ -116,7 +116,7 @@ export const SubscriptionPanel: React.FC<SubscriptionPanelProps> = ({ onUpdated 
             </span>
           </div>
           <h3 className="text-xl font-extrabold">
-            {isPro ? 'Unilearn PRO ✨' : 'Unilearn Miễn phí (FREE)'}
+            {isPro ? 'SmartLearn PRO ✨' : 'SmartLearn Miễn phí (FREE)'}
           </h3>
           <p className={`text-xs ${isPro ? 'text-amber-100' : 'text-slate-500'}`}>
             {isPro && currentSub?.endDate
@@ -360,7 +360,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
           </div>
           <div>
             <h1 id="subscription-dialog-title" className="font-extrabold text-base text-slate-900">
-              Quản lý Gói Tài Khoản Unilearn
+              Quản lý Gói Tài Khoản SmartLearn
             </h1>
             <p className="text-xs text-slate-500">Nâng cấp trải nghiệm học tập thông minh</p>
           </div>

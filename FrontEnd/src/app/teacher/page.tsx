@@ -1640,7 +1640,7 @@ export default function TeacherPortalPage() {
                         {exam.title}
                       </h3>
                       <p className="text-xs text-slate-500 line-clamp-2">
-                        {exam.description || 'Đề thi trắc nghiệm trực tuyến Unilearn.'}
+                        {exam.description || 'Đề thi trắc nghiệm trực tuyến SmartLearn.'}
                       </p>
                     </div>
 

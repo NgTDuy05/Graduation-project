@@ -41,7 +41,7 @@ import {
 } from '../modules/chat/schemas/announcement.schema';
 
 async function bootstrapSeed() {
-  console.log('🌱 Bắt đầu khởi tạo dữ liệu mẫu Unilearn (MySQL + MongoDB)...');
+  console.log('🌱 Bắt đầu khởi tạo dữ liệu mẫu SmartLearn (MySQL + MongoDB)...');
 
   const app = await NestFactory.createApplicationContext(AppModule, {
     logger: ['error', 'warn'],
@@ -96,7 +96,9 @@ async function bootstrapSeed() {
       stats?: { streakDays: number; lightningPoints: number; rankTier: string };
       planType?: PlanType;
     }): Promise<User> => {
-      let user = await userRepo.findOne({ where: { email: data.email } });
+      let user = await userRepo.findOne({
+        where: [{ email: data.email }, { username: data.username }],
+      });
       if (!user) {
         user = userRepo.create({
           username: data.username,
@@ -106,6 +108,9 @@ async function bootstrapSeed() {
           role: data.role,
           studentCode: data.studentCode ?? null,
         });
+        user = await userRepo.save(user);
+      } else if (user.email !== data.email && user.email.endsWith('@unilearn.edu.vn')) {
+        user.email = data.email;
         user = await userRepo.save(user);
       }
 
@@ -148,7 +153,7 @@ async function bootstrapSeed() {
 
     const teacher1 = await upsertUser({
       username: 'giaovien',
-      email: 'giaovien@unilearn.edu.vn',
+      email: 'giaovien@smartlearn.edu.vn',
       fullName: 'Thầy Nguyễn Minh Tuấn',
       role: UserRole.GIAO_VIEN,
       planType: PlanType.PRO,
@@ -156,7 +161,7 @@ async function bootstrapSeed() {
 
     const teacher2 = await upsertUser({
       username: 'cothuhuong',
-      email: 'cothuhuong@unilearn.edu.vn',
+      email: 'cothuhuong@smartlearn.edu.vn',
       fullName: 'Cô Trần Thu Hương',
       role: UserRole.GIAO_VIEN,
       planType: PlanType.FREE,
@@ -164,7 +169,7 @@ async function bootstrapSeed() {
 
     const student1 = await upsertUser({
       username: 'hocsinh',
-      email: 'hocsinh@unilearn.edu.vn',
+      email: 'hocsinh@smartlearn.edu.vn',
       fullName: 'Nguyễn Hoàng Anh',
       role: UserRole.HOC_SINH,
       studentCode: 'HS2026',
@@ -174,7 +179,7 @@ async function bootstrapSeed() {
 
     const student2 = await upsertUser({
       username: 'minhkhoa',
-      email: 'minhkhoa@unilearn.edu.vn',
+      email: 'minhkhoa@smartlearn.edu.vn',
       fullName: 'Lê Minh Khoa',
       role: UserRole.HOC_SINH,
       studentCode: 'MK1208',
@@ -184,7 +189,7 @@ async function bootstrapSeed() {
 
     const student3 = await upsertUser({
       username: 'thaochi',
-      email: 'thaochi@unilearn.edu.vn',
+      email: 'thaochi@smartlearn.edu.vn',
       fullName: 'Phạm Thảo Chi',
       role: UserRole.HOC_SINH,
       studentCode: 'TC0912',
@@ -194,7 +199,7 @@ async function bootstrapSeed() {
 
     const student4 = await upsertUser({
       username: 'baolong',
-      email: 'baolong@unilearn.edu.vn',
+      email: 'baolong@smartlearn.edu.vn',
       fullName: 'Vũ Bảo Long',
       role: UserRole.HOC_SINH,
       studentCode: 'BL2009',
@@ -204,7 +209,7 @@ async function bootstrapSeed() {
 
     const parent1 = await upsertUser({
       username: 'phuhuynh',
-      email: 'phuhuynh@unilearn.edu.vn',
+      email: 'phuhuynh@smartlearn.edu.vn',
       fullName: 'Phụ huynh Hoàng Văn Nam',
       role: UserRole.PHU_HUYNH,
       planType: PlanType.FREE,
@@ -386,7 +391,7 @@ async function bootstrapSeed() {
         {
           studentId: student1.id,
           status: SubmissionStatus.DA_NOP,
-          content: 'Em đã giải đủ 5 câu và kiểm tra bảng biến thiên: Câu 1 đồng biến trên (-∞; 0) và (2; +∞)... Link bài làm chi tiết: https://drive.google.com/unilearn-demo',
+          content: 'Em đã giải đủ 5 câu và kiểm tra bảng biến thiên: Câu 1 đồng biến trên (-∞; 0) và (2; +∞)... Link bài làm chi tiết: https://drive.google.com/smartlearn-demo',
           score: 9.25,
           feedback: 'Trình bày rõ ràng, lập bảng biến thiên chính xác!',
         },
@@ -1049,7 +1054,7 @@ Khi tác động vào hệ cân bằng (nhiệt độ, áp suất, nồng độ)
           classId: classToan12.id,
           title: '📌 Lịch ôn tập chuyên đề Khảo sát hàm số tuần này',
           content:
-            'Các em chú ý hoàn thành Bài tập Tuần 1 và ôn lại phần Lý thuyết Bài 1 trước thứ Sáu. Bạn nào gặp khó khăn có thể hỏi trực tiếp trong phòng chat lớp hoặc dùng Gia sư AI Unilearn nhé!',
+            'Các em chú ý hoàn thành Bài tập Tuần 1 và ôn lại phần Lý thuyết Bài 1 trước thứ Sáu. Bạn nào gặp khó khăn có thể hỏi trực tiếp trong phòng chat lớp hoặc dùng Gia sư AI SmartLearn nhé!',
           authorId: teacher1.id,
           authorName: teacher1.fullName,
           isPinned: true,
@@ -1096,12 +1101,12 @@ Khi tác động vào hệ cân bằng (nhiệt độ, áp suất, nồng độ)
     }
 
     console.log('✅ Đã seed Thông báo lớp & Tin nhắn mẫu (MongoDB).');
-    console.log('\n🎉 HOÀN TẤT SEED DỮ LIỆU UNILEARN!');
+    console.log('\n🎉 HOÀN TẤT SEED DỮ LIỆU SMARTLEARN!');
     console.log('-----------------------------------------');
     console.log('Tài khoản thử nghiệm (Mật khẩu chung: 123456):');
-    console.log('  • Giáo viên:  giaovien@unilearn.edu.vn');
-    console.log('  • Học sinh:   hocsinh@unilearn.edu.vn (Mã HS: HS2026)');
-    console.log('  • Phụ huynh:  phuhuynh@unilearn.edu.vn (Đã liên kết sẵn với HS2026)');
+    console.log('  • Giáo viên:  giaovien@smartlearn.edu.vn');
+    console.log('  • Học sinh:   hocsinh@smartlearn.edu.vn (Mã HS: HS2026)');
+    console.log('  • Phụ huynh:  phuhuynh@smartlearn.edu.vn (Đã liên kết sẵn với HS2026)');
     console.log('-----------------------------------------\n');
   } finally {
     await app.close();

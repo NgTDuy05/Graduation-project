@@ -14,7 +14,7 @@ export class SubscriptionsService {
   ) {}
 
   /**
-   * Danh sách các gói tài khoản Unilearn
+   * Danh sách các gói tài khoản SmartLearn
    */
   getPlans() {
     return [
@@ -23,17 +23,17 @@ export class SubscriptionsService {
         name: 'Gói Miễn Phí (FREE)',
         priceMonthly: 0,
         priceYearly: 0,
-        description: 'Phù hợp để làm quen với nền tảng học tập thông minh Unilearn.',
+        description: 'Phù hợp để làm quen với nền tảng học tập thông minh SmartLearn.',
         features: [
           'Truy cập toàn bộ bài giảng lý thuyết Lớp 6 - 12',
           'Luyện tập Flashcards & Trắc nghiệm củng cố',
           'Tham gia lớp học trực tuyến & Chat realtime',
-          'Hỏi đáp Gia sư AI Unilearn (10 lượt/ngày)',
+          'Hỏi đáp Gia sư AI SmartLearn (10 lượt/ngày)',
         ],
       },
       {
         planType: PlanType.PRO,
-        name: 'Gói Unilearn PRO',
+        name: 'Gói SmartLearn PRO',
         priceMonthly: 79000,
         priceYearly: 699000,
         description: 'Mở khóa toàn bộ sức mạnh AI, kho đề thi nâng cao và báo cáo chuyên sâu.',
@@ -149,7 +149,7 @@ export class SubscriptionsService {
     await this.cacheService.del(`subscriptions:user:${userId}`);
 
     return {
-      message: `Kích hoạt gói Unilearn PRO (${months} tháng) thành công! 🎉`,
+      message: `Kích hoạt gói SmartLearn PRO (${months} tháng) thành công! 🎉`,
       subscription: newSub,
     };
   }

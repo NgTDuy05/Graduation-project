@@ -6,7 +6,7 @@ import { SubscriptionPanel } from '../../../components/subscription/Subscription
 
 export default function StudentSubscriptionPage() {
   return (
-    <StudentLayout pageTitle="Gói tài khoản Unilearn">
+    <StudentLayout pageTitle="Gói tài khoản SmartLearn">
       <div className="max-w-4xl mx-auto space-y-6 animate-fadeIn">
         <SubscriptionPanel />
       </div>

@@ -27,7 +27,7 @@ export class SubscriptionsController {
   @Post('upgrade')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT-auth')
-  @ApiOperation({ summary: 'Nâng cấp gói tài khoản lên Unilearn PRO' })
+  @ApiOperation({ summary: 'Nâng cấp gói tài khoản lên SmartLearn PRO' })
   upgradeSubscription(
     @CurrentUser('id') userId: number,
     @Body() dto: UpgradeSubscriptionDto,
