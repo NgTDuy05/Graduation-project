@@ -35,15 +35,23 @@ export class ChatController {
   @ApiQuery({ name: 'limit', required: false, example: 50 })
   async getMessageHistory(
     @Param('classId', ParseIntPipe) classId: number,
+    @CurrentUser('id') userId: number,
     @Query('limit') limit?: number,
   ) {
-    return this.chatService.getMessageHistory(classId, limit ? Number(limit) : 50);
+    return this.chatService.getMessageHistory(
+      classId,
+      limit ? Number(limit) : 50,
+      userId,
+    );
   }
 
   @Get('classes/:classId/announcements')
   @ApiOperation({ summary: 'Lấy danh sách thông báo chính thức của lớp học' })
-  async getAnnouncements(@Param('classId', ParseIntPipe) classId: number) {
-    return this.chatService.getAnnouncements(classId);
+  async getAnnouncements(
+    @Param('classId', ParseIntPipe) classId: number,
+    @CurrentUser('id') userId: number,
+  ) {
+    return this.chatService.getAnnouncements(classId, userId);
   }
 
   @Post('classes/:classId/announcements')

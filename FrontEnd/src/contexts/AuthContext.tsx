@@ -2,8 +2,9 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { User, UserRole, LoginCredentials, RegisterCredentials, AuthResponse } from '../types/auth';
+import { User, UserRole, UserStats, LoginCredentials, RegisterCredentials, AuthResponse } from '../types/auth';
 import { authService } from '../services/auth.service';
+import { disconnectSocket } from '../services/socket';
 
 interface AuthContextType {
   user: User | null;
@@ -15,6 +16,7 @@ interface AuthContextType {
   logout: () => Promise<void>;
   redirectByRole: (role: UserRole) => void;
   setUser: React.Dispatch<React.SetStateAction<User | null>>;
+  updateUserStats: (stats: UserStats) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -110,11 +112,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // Bỏ qua lỗi nếu backend đã hết phiên
     } finally {
+      disconnectSocket();
       setUser(null);
       setAccessToken(null);
       router.push('/login');
     }
   };
+
+  const updateUserStats = useCallback((stats: UserStats) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const updatedUser = { ...prev, stats };
+      localStorage.setItem('smartlearn_user', JSON.stringify(updatedUser));
+      return updatedUser;
+    });
+  }, []);
 
   return (
     <AuthContext.Provider
@@ -128,6 +140,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logout,
         redirectByRole,
         setUser,
+        updateUserStats,
       }}
     >
       {children}
