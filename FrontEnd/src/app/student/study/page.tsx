@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { StudentLayout } from '../../../components/layout/StudentLayout';
 import { studyService } from '../../../services/study.service';
 import { Course } from '../../../types/study';
@@ -14,9 +15,18 @@ import {
   ArrowRight,
   Search,
   CheckCircle,
+  Bot,
 } from 'lucide-react';
 
-export default function StudyCatalogPage() {
+function StudyCatalogContent() {
+  const searchParams = useSearchParams();
+  const initialTab = searchParams.get('tab');
+  const openTutor = searchParams.get('tutor') === 'open';
+  const queryParams = new URLSearchParams();
+  if (initialTab) queryParams.set('tab', initialTab);
+  if (openTutor) queryParams.set('tutor', 'open');
+  const courseQuerySuffix = queryParams.toString() ? `?${queryParams.toString()}` : '';
+
   const [courses, setCourses] = useState<Course[]>([]);
   const [selectedGrade, setSelectedGrade] = useState<number | null>(null);
   const [selectedSubject, setSelectedSubject] = useState<string>('Tất cả');
@@ -87,6 +97,28 @@ export default function StudyCatalogPage() {
             </p>
           </div>
         </div>
+
+        {/* Deep-link Mode Banner */}
+        {(initialTab === 'flashcards' || openTutor) && (
+          <div
+            className={`rounded-2xl p-4 border flex items-center gap-3 text-xs sm:text-sm font-medium ${
+              openTutor
+                ? 'bg-cyan-50 border-cyan-200 text-cyan-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            {openTutor ? (
+              <Bot className="w-5 h-5 text-cyan-600 flex-shrink-0" />
+            ) : (
+              <Layers className="w-5 h-5 text-amber-600 flex-shrink-0" />
+            )}
+            <span>
+              {openTutor
+                ? 'Chế độ Gia sư AI SmartLearn: Chọn một khoá học và bài học bên dưới để mở thẳng khung chat hỏi đáp theo ngữ cảnh bài giảng!'
+                : 'Chế độ Thẻ ghi nhớ (Flashcards): Chọn một khoá học và bài học bên dưới để vào thẳng bộ thẻ lật ôn tập nhanh!'}
+            </span>
+          </div>
+        )}
 
         {/* Filters Section */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-4">
@@ -201,7 +233,7 @@ export default function StudyCatalogPage() {
                   {/* Action Footer */}
                   <div className="p-5 pt-0">
                     <Link
-                      href={`/student/study/${course.slug}`}
+                      href={`/student/study/${course.slug}${courseQuerySuffix}`}
                       className="w-full py-2.5 px-4 bg-slate-50 hover:bg-blue-600 text-slate-700 hover:text-white rounded-2xl text-xs font-bold transition-all flex items-center justify-center gap-2 group/btn cursor-pointer"
                     >
                       <span>Vào học ngay</span>
@@ -223,5 +255,21 @@ export default function StudyCatalogPage() {
         </div>
       </div>
     </StudentLayout>
+  );
+}
+
+export default function StudyCatalogPage() {
+  return (
+    <Suspense
+      fallback={
+        <StudentLayout pageTitle="Khoá học & Bài giảng">
+          <div className="py-16 text-center text-sm text-slate-400">
+            Đang tải danh sách khoá học...
+          </div>
+        </StudentLayout>
+      }
+    >
+      <StudyCatalogContent />
+    </Suspense>
   );
 }

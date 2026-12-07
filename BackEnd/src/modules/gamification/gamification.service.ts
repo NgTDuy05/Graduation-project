@@ -1,9 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { InjectModel } from '@nestjs/mongoose';
 import { Repository } from 'typeorm';
+import { Model } from 'mongoose';
 import { UserStats } from '../users/entities/user-stats.entity';
 import { User } from '../users/entities/user.entity';
+import {
+  UserProgress,
+  UserProgressDocument,
+} from '../study/schemas/user-progress.schema';
+import {
+  ExamAttempt,
+  ExamAttemptDocument,
+} from '../practice/schemas/exam-attempt.schema';
 import { RedisCacheService } from '../../common/cache/redis-cache.service';
+import { computeRankTier } from '../../common/utils/rank.util';
 
 @Injectable()
 export class GamificationService {
@@ -12,6 +23,10 @@ export class GamificationService {
     private readonly userStatsRepository: Repository<UserStats>,
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
+    @InjectModel(UserProgress.name)
+    private readonly progressModel: Model<UserProgressDocument>,
+    @InjectModel(ExamAttempt.name)
+    private readonly attemptModel: Model<ExamAttemptDocument>,
     private readonly cacheService: RedisCacheService,
   ) {}
 
@@ -48,58 +63,80 @@ export class GamificationService {
   }
 
   /**
-   * Lấy danh sách nhiệm vụ hàng ngày của học sinh
+   * Lấy danh sách nhiệm vụ hàng ngày của học sinh (tính tiến độ thật từ DB trong ngày)
    */
   async getDailyQuests(userId: number) {
-    const stats = await this.userStatsRepository.findOne({
-      where: { userId },
-    });
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    const [stats, todayProgressList, examsTodayCount] = await Promise.all([
+      this.userStatsRepository.findOne({ where: { userId } }),
+      this.progressModel
+        .find({ userId, updatedAt: { $gte: startOfToday } })
+        .lean()
+        .exec(),
+      this.attemptModel.countDocuments({
+        userId,
+        completedAt: { $gte: startOfToday },
+      }),
+    ]);
 
     const isCheckedInToday = stats?.lastActiveDate
       ? new Date(stats.lastActiveDate).toDateString() === new Date().toDateString()
       : false;
 
+    const completedTheoryToday = todayProgressList.filter(
+      (p) => p.completedTheory,
+    ).length;
+
+    const learnedFlashcardsToday = todayProgressList.reduce(
+      (sum, p) => sum + (p.learnedFlashcardIds?.length || 0),
+      0,
+    );
+
+    const quests = [
+      {
+        id: 'quest_checkin',
+        title: 'Điểm danh chuyên cần hôm nay',
+        description: 'Đăng nhập vào SmartLearn để duy trì ngọn lửa học tập',
+        rewardPoints: 15,
+        current: isCheckedInToday ? 1 : 0,
+        target: 1,
+        isCompleted: isCheckedInToday,
+      },
+      {
+        id: 'quest_study_lesson',
+        title: 'Hoàn thành lý thuyết 1 bài học',
+        description: 'Đọc lý thuyết và nhấn "Đã hiểu lý thuyết" trong hôm nay',
+        rewardPoints: 10,
+        current: Math.min(completedTheoryToday, 1),
+        target: 1,
+        isCompleted: completedTheoryToday >= 1,
+      },
+      {
+        id: 'quest_flashcard',
+        title: 'Luyện 5 thẻ ghi nhớ',
+        description: 'Củng cố định nghĩa và công thức với Flashcards hôm nay',
+        rewardPoints: 15,
+        current: Math.min(learnedFlashcardsToday, 5),
+        target: 5,
+        isCompleted: learnedFlashcardsToday >= 5,
+      },
+      {
+        id: 'quest_exam',
+        title: 'Hoàn thành 1 bài thi trắc nghiệm',
+        description: 'Kiểm tra mức độ hiểu bài và tích lũy XP trong phòng thi',
+        rewardPoints: 15,
+        current: Math.min(examsTodayCount, 1),
+        target: 1,
+        isCompleted: examsTodayCount >= 1,
+      },
+    ];
+
     return {
-      date: new Date().toISOString().split('T')[0],
-      totalPointsReward: 60,
-      quests: [
-        {
-          id: 'quest_checkin',
-          title: 'Điểm danh chuyên cần hôm nay',
-          description: 'Đăng nhập vào SmartLearn để duy trì ngọn lửa học tập',
-          rewardPoints: 10,
-          current: isCheckedInToday ? 1 : 0,
-          target: 1,
-          isCompleted: isCheckedInToday,
-        },
-        {
-          id: 'quest_study_lesson',
-          title: 'Học 1 bài học mới',
-          description: 'Đọc lý thuyết và nắm vững kiến thức cốt lõi',
-          rewardPoints: 20,
-          current: 0,
-          target: 1,
-          isCompleted: false,
-        },
-        {
-          id: 'quest_flashcard',
-          title: 'Luyện 10 thẻ ghi nhớ',
-          description: 'Củng cố định nghĩa và công thức với Flashcards',
-          rewardPoints: 15,
-          current: 4,
-          target: 10,
-          isCompleted: false,
-        },
-        {
-          id: 'quest_exam',
-          title: 'Hoàn thành 1 bài trắc nghiệm',
-          description: 'Kiểm tra mức độ hiểu bài và tích lũy XP',
-          rewardPoints: 15,
-          current: 0,
-          target: 1,
-          isCompleted: false,
-        },
-      ],
+      date: startOfToday.toISOString().split('T')[0],
+      totalPointsReward: quests.reduce((sum, q) => sum + q.rewardPoints, 0),
+      quests,
     };
   }
 
@@ -164,15 +201,7 @@ export class GamificationService {
     }
 
     // Cập nhật hạng học viên
-    if (stats.lightningPoints >= 500) {
-      stats.rankTier = 'Kim Cương';
-    } else if (stats.lightningPoints >= 250) {
-      stats.rankTier = 'Vàng';
-    } else if (stats.lightningPoints >= 100) {
-      stats.rankTier = 'Bạc';
-    } else {
-      stats.rankTier = 'Đồng';
-    }
+    stats.rankTier = computeRankTier(stats.lightningPoints);
 
     await this.userStatsRepository.save(stats);
     await this.cacheService.delByPrefix('gamification:leaderboard:');

@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { StudentLayout } from '../../../components/layout/StudentLayout';
 import { classService } from '../../../services/class.service';
 import { ClassItem } from '../../../types/class';
@@ -18,9 +19,12 @@ import {
   Loader2,
   Copy,
   Check,
+  FileCheck2,
 } from 'lucide-react';
 
-export default function StudentClassesPage() {
+function StudentClassesContent() {
+  const searchParams = useSearchParams();
+  const isAssignmentsShortcut = searchParams.get('tab') === 'assignments';
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -101,6 +105,16 @@ export default function StudentClassesPage() {
             <span>Tham gia lớp học</span>
           </button>
         </div>
+
+        {/* Assignments Shortcut Banner */}
+        {isAssignmentsShortcut && (
+          <div className="rounded-2xl p-4 bg-rose-50 border border-rose-200 text-rose-900 flex items-center gap-3 text-xs sm:text-sm font-medium">
+            <FileCheck2 className="w-5 h-5 text-rose-600 flex-shrink-0" />
+            <span>
+              Bài tập được giao: Chọn lớp học của bạn bên dưới để xem hạn chót, nộp bài trực tuyến và xem điểm nhận xét từ Thầy Cô.
+            </span>
+          </div>
+        )}
 
         {/* Classes Grid */}
         <div>
@@ -243,5 +257,21 @@ export default function StudentClassesPage() {
         )}
       </div>
     </StudentLayout>
+  );
+}
+
+export default function StudentClassesPage() {
+  return (
+    <Suspense
+      fallback={
+        <StudentLayout pageTitle="Lớp học của tôi">
+          <div className="py-16 text-center text-sm text-slate-400">
+            Đang tải danh sách lớp học...
+          </div>
+        </StudentLayout>
+      }
+    >
+      <StudentClassesContent />
+    </Suspense>
   );
 }

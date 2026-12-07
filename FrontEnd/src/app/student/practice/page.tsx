@@ -20,6 +20,7 @@ import {
   Settings2,
   Flame,
   Zap,
+  Shuffle,
 } from 'lucide-react';
 
 export default function PracticeCatalogPage() {
@@ -35,6 +36,7 @@ export default function PracticeCatalogPage() {
   // Setup Modal
   const [selectedExam, setSelectedExam] = useState<Exam | null>(null);
   const [isTimed, setIsTimed] = useState<boolean>(true);
+  const [shuffleQuestions, setShuffleQuestions] = useState<boolean>(false);
 
   const grades = [
     { label: 'Tất cả khối lớp', value: null },
@@ -68,7 +70,11 @@ export default function PracticeCatalogPage() {
 
   const handleStartExam = () => {
     if (!selectedExam) return;
-    router.push(`/student/practice/${selectedExam.examId}?timed=${isTimed ? '1' : '0'}`);
+    const params = new URLSearchParams({ timed: isTimed ? '1' : '0' });
+    if (shuffleQuestions) {
+      params.set('shuffle', '1');
+    }
+    router.push(`/student/practice/${selectedExam.examId}?${params.toString()}`);
   };
 
   return (
@@ -348,6 +354,26 @@ export default function PracticeCatalogPage() {
                   </button>
                 </div>
               </div>
+
+              <label className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer hover:bg-slate-100/70 transition-colors">
+                <div className="flex items-center gap-2.5">
+                  <Shuffle className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                  <div>
+                    <span className="text-xs font-bold text-slate-800 block">
+                      Xáo trộn câu hỏi &amp; đáp án
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      Tránh học vẹt theo thứ tự cố định
+                    </span>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={shuffleQuestions}
+                  onChange={(e) => setShuffleQuestions(e.target.checked)}
+                  className="w-4 h-4 rounded accent-emerald-600 cursor-pointer"
+                />
+              </label>
 
               <button
                 type="button"

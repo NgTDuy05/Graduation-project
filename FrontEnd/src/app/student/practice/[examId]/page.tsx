@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { StudentLayout } from '../../../../components/layout/StudentLayout';
+import { useAuth } from '../../../../contexts/AuthContext';
 import { practiceService } from '../../../../services/practice.service';
 import { Exam, ExamQuestion } from '../../../../types/practice';
 import { MathRenderer } from '../../../../components/common/MathRenderer';
@@ -18,17 +19,44 @@ import {
   Sparkles,
   ShieldAlert,
   Loader2,
+  Shuffle,
+  Save,
 } from 'lucide-react';
 
-export default function ExamRoomPage() {
+function shuffleArray<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+interface ExamDraftState {
+  answers: Record<string, number>;
+  flagged: Record<string, boolean>;
+  timeLeft: number;
+  elapsedTime: number;
+  questionOrder?: string[];
+  optionOrders?: Record<string, number[]>;
+  savedAt: number;
+}
+
+function ExamRoomContent() {
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { user, updateUserStats } = useAuth();
 
   const examId = params.examId as string;
   const isTimed = searchParams.get('timed') !== '0';
+  const shouldShuffle = searchParams.get('shuffle') === '1';
+  const draftStorageKey = `smartlearn_exam_draft_${user?.id || 'guest'}_${examId}`;
 
   const [exam, setExam] = useState<Exam | null>(null);
+  const [orderedQuestions, setOrderedQuestions] = useState<ExamQuestion[]>([]);
+  const [optionOrders, setOptionOrders] = useState<Record<string, number[]>>({});
+  const [isDraftRestored, setIsDraftRestored] = useState(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,13 +72,40 @@ export default function ExamRoomPage() {
 
   const initialDurationRef = useRef<number>(0);
   const answersRef = useRef<Record<string, number>>({});
+  const flaggedRef = useRef<Record<string, boolean>>({});
+  const timeLeftRef = useRef<number>(0);
   const elapsedTimeRef = useRef<number>(0);
+  const questionOrderRef = useRef<string[]>([]);
+  const optionOrdersRef = useRef<Record<string, number[]>>({});
 
-  // Keep refs up-to-date for timers
+  // Keep refs up-to-date for timers & draft autosave
   answersRef.current = answers;
+  flaggedRef.current = flagged;
+  timeLeftRef.current = timeLeft;
   elapsedTimeRef.current = elapsedTime;
+  optionOrdersRef.current = optionOrders;
 
-  // 1. Load exam
+  const persistDraft = useCallback(
+    (overrides?: Partial<ExamDraftState>) => {
+      try {
+        const draft: ExamDraftState = {
+          answers: overrides?.answers ?? answersRef.current,
+          flagged: overrides?.flagged ?? flaggedRef.current,
+          timeLeft: overrides?.timeLeft ?? timeLeftRef.current,
+          elapsedTime: overrides?.elapsedTime ?? elapsedTimeRef.current,
+          questionOrder: overrides?.questionOrder ?? questionOrderRef.current,
+          optionOrders: overrides?.optionOrders ?? optionOrdersRef.current,
+          savedAt: Date.now(),
+        };
+        localStorage.setItem(draftStorageKey, JSON.stringify(draft));
+      } catch {
+        // Ignore storage quota errors
+      }
+    },
+    [draftStorageKey],
+  );
+
+  // 1. Load exam & restore localStorage draft if present
   useEffect(() => {
     let isMounted = true;
     const loadExam = async () => {
@@ -62,7 +117,64 @@ export default function ExamRoomPage() {
 
         const totalSecs = (data.durationMinutes || 45) * 60;
         initialDurationRef.current = totalSecs;
-        setTimeLeft(totalSecs);
+
+        let restoredDraft: ExamDraftState | null = null;
+        try {
+          const raw = localStorage.getItem(draftStorageKey);
+          if (raw) {
+            const parsed = JSON.parse(raw) as ExamDraftState;
+            const isFresh = parsed?.savedAt && Date.now() - parsed.savedAt < 24 * 60 * 60 * 1000;
+            if (isFresh) {
+              restoredDraft = parsed;
+            } else {
+              localStorage.removeItem(draftStorageKey);
+            }
+          }
+        } catch {
+          restoredDraft = null;
+        }
+
+        const questionMap = new Map(data.questions.map((q) => [q.id, q]));
+        let nextQuestions: ExamQuestion[];
+        if (
+          restoredDraft?.questionOrder?.length === data.questions.length &&
+          restoredDraft.questionOrder.every((id) => questionMap.has(id))
+        ) {
+          nextQuestions = restoredDraft.questionOrder.map((id) => questionMap.get(id)!);
+        } else {
+          nextQuestions = shouldShuffle ? shuffleArray(data.questions) : data.questions;
+        }
+
+        const nextOptionOrders: Record<string, number[]> = {};
+        nextQuestions.forEach((q) => {
+          const savedOrder = restoredDraft?.optionOrders?.[q.id];
+          if (savedOrder && savedOrder.length === q.options.length) {
+            nextOptionOrders[q.id] = savedOrder;
+          } else {
+            const indices = q.options.map((_, idx) => idx);
+            nextOptionOrders[q.id] = shouldShuffle ? shuffleArray(indices) : indices;
+          }
+        });
+
+        questionOrderRef.current = nextQuestions.map((q) => q.id);
+        setOrderedQuestions(nextQuestions);
+        setOptionOrders(nextOptionOrders);
+
+        if (restoredDraft) {
+          setAnswers(restoredDraft.answers || {});
+          setFlagged(restoredDraft.flagged || {});
+          setElapsedTime(restoredDraft.elapsedTime || 0);
+          setTimeLeft(
+            isTimed
+              ? Math.max(10, Math.min(totalSecs, restoredDraft.timeLeft || totalSecs))
+              : totalSecs,
+          );
+          if (Object.keys(restoredDraft.answers || {}).length > 0) {
+            setIsDraftRestored(true);
+          }
+        } else {
+          setTimeLeft(totalSecs);
+        }
       } catch (err: unknown) {
         if (!isMounted) return;
         const msg = err instanceof Error ? err.message : 'Không thể tải đề thi';
@@ -78,7 +190,7 @@ export default function ExamRoomPage() {
     return () => {
       isMounted = false;
     };
-  }, [examId]);
+  }, [examId, draftStorageKey, isTimed, shouldShuffle]);
 
   // Submit Handler
   const executeSubmit = useCallback(
@@ -98,21 +210,36 @@ export default function ExamRoomPage() {
           Math.max(1, finalDuration),
         );
 
+        try {
+          localStorage.removeItem(draftStorageKey);
+        } catch {
+          //
+        }
+        if (res.stats) {
+          updateUserStats(res.stats);
+        }
+
         router.push(`/student/practice/attempts/${res.attemptId}`);
       } catch {
         setError('Có lỗi xảy ra khi nộp bài. Vui lòng thử lại!');
         setIsSubmitting(false);
       }
     },
-    [examId, isSubmitting, isTimed, timeLeft, router],
+    [examId, isSubmitting, isTimed, timeLeft, router, draftStorageKey, updateUserStats],
   );
 
-  // 2. Countdown Timer
+  // 2. Countdown Timer + periodic draft save every 5s
   useEffect(() => {
     if (!exam || isSubmitting) return;
 
     const timer = setInterval(() => {
-      setElapsedTime((prev) => prev + 1);
+      setElapsedTime((prev) => {
+        const nextElapsed = prev + 1;
+        if (nextElapsed % 5 === 0) {
+          persistDraft({ elapsedTime: nextElapsed });
+        }
+        return nextElapsed;
+      });
 
       if (isTimed) {
         setTimeLeft((prev) => {
@@ -127,7 +254,7 @@ export default function ExamRoomPage() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [exam, isTimed, isSubmitting, executeSubmit]);
+  }, [exam, isTimed, isSubmitting, executeSubmit, persistDraft]);
 
   // Format MM:SS
   const formatTime = (secs: number) => {
@@ -136,20 +263,28 @@ export default function ExamRoomPage() {
     return `${mins.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
-  // Answer handler
-  const handleSelectOption = (questionId: string, optionIndex: number) => {
-    setAnswers((prev) => ({
-      ...prev,
-      [questionId]: optionIndex,
-    }));
+  // Answer handler (stores original option index + saves draft)
+  const handleSelectOption = (questionId: string, originalOptionIndex: number) => {
+    setAnswers((prev) => {
+      const next = {
+        ...prev,
+        [questionId]: originalOptionIndex,
+      };
+      persistDraft({ answers: next });
+      return next;
+    });
   };
 
   // Flag toggle
   const toggleFlag = (questionId: string) => {
-    setFlagged((prev) => ({
-      ...prev,
-      [questionId]: !prev[questionId],
-    }));
+    setFlagged((prev) => {
+      const next = {
+        ...prev,
+        [questionId]: !prev[questionId],
+      };
+      persistDraft({ flagged: next });
+      return next;
+    });
   };
 
   if (isLoading) {
@@ -184,8 +319,11 @@ export default function ExamRoomPage() {
     );
   }
 
-  const currentQ: ExamQuestion = exam.questions[currentIndex] || exam.questions[0];
-  const totalQuestions = exam.questions.length;
+  const questions = orderedQuestions.length > 0 ? orderedQuestions : exam.questions;
+  const currentQ: ExamQuestion = questions[currentIndex] || questions[0];
+  const currentOptionOrder =
+    optionOrders[currentQ.id] || currentQ.options.map((_, idx) => idx);
+  const totalQuestions = questions.length;
   const answeredCount = Object.keys(answers).length;
   const isTimeCritical = isTimed && timeLeft < 300; // under 5 mins
 
@@ -195,13 +333,25 @@ export default function ExamRoomPage() {
         {/* Sticky Exam Status Header */}
         <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 sticky top-16 z-30 backdrop-blur-md bg-white/95">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-100">
                 Lớp {exam.grade} • {exam.subject}
               </span>
               <span className="text-xs text-slate-400 font-medium">
                 {totalQuestions} câu hỏi trắc nghiệm
               </span>
+              {shouldShuffle && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold">
+                  <Shuffle className="w-3 h-3" />
+                  <span>Đã trộn câu &amp; đáp án</span>
+                </span>
+              )}
+              {isDraftRestored && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold">
+                  <Save className="w-3 h-3" />
+                  <span>Đã khôi phục bài nháp</span>
+                </span>
+              )}
             </div>
             <h1 className="font-extrabold text-base sm:text-lg text-slate-900 line-clamp-1">
               {exam.title}
@@ -270,15 +420,16 @@ export default function ExamRoomPage() {
 
               {/* Options List */}
               <div className="space-y-3 pt-2">
-                {currentQ.options.map((opt, optIdx) => {
-                  const letter = String.fromCharCode(65 + optIdx); // A, B, C, D
-                  const isSelected = answers[currentQ.id] === optIdx;
+                {currentOptionOrder.map((origOptIdx, displayIdx) => {
+                  const opt = currentQ.options[origOptIdx];
+                  const letter = String.fromCharCode(65 + displayIdx); // A, B, C, D
+                  const isSelected = answers[currentQ.id] === origOptIdx;
 
                   return (
                     <button
-                      key={optIdx}
+                      key={`${currentQ.id}_${origOptIdx}`}
                       type="button"
-                      onClick={() => handleSelectOption(currentQ.id, optIdx)}
+                      onClick={() => handleSelectOption(currentQ.id, origOptIdx)}
                       className={`w-full p-4 rounded-2xl border text-left flex items-start gap-4 transition-all duration-200 cursor-pointer ${isSelected
                           ? 'bg-emerald-50/70 border-emerald-500 ring-2 ring-emerald-500/20 shadow-xs'
                           : 'bg-white border-slate-200/90 hover:border-slate-300 hover:bg-slate-50/60'
@@ -377,7 +528,7 @@ export default function ExamRoomPage() {
 
               {/* Palette Grid */}
               <div className="grid grid-cols-5 sm:grid-cols-6 lg:grid-cols-5 gap-2 max-h-[360px] overflow-y-auto pr-1 scrollbar-thin">
-                {exam.questions.map((q, idx) => {
+                {questions.map((q, idx) => {
                   const isAnswered = answers[q.id] !== undefined;
                   const isCurrent = idx === currentIndex;
                   const isFlagged = flagged[q.id];
@@ -510,5 +661,22 @@ export default function ExamRoomPage() {
         )}
       </div>
     </StudentLayout>
+  );
+}
+
+export default function ExamRoomPage() {
+  return (
+    <Suspense
+      fallback={
+        <StudentLayout pageTitle="Đang vào phòng thi...">
+          <div className="py-24 text-center space-y-4">
+            <Loader2 className="w-10 h-10 animate-spin text-emerald-600 mx-auto" />
+            <p className="text-sm font-semibold text-slate-500">Đang chuẩn bị đề thi cho bạn...</p>
+          </div>
+        </StudentLayout>
+      }
+    >
+      <ExamRoomContent />
+    </Suspense>
   );
 }

@@ -1,3 +1,5 @@
+import { UserStats } from './auth';
+
 export interface ExamQuestion {
   id: string;
   question: string;
@@ -53,6 +55,7 @@ export interface SubmitExamResponse {
   unansweredCount: number;
   durationSeconds: number;
   bonusXP: number;
+  stats?: UserStats | null;
   analysis: QuestionAnalysis[];
 }
 

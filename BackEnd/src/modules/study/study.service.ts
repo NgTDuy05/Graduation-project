@@ -12,6 +12,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserStats } from '../users/entities/user-stats.entity';
 import { RedisCacheService } from '../../common/cache/redis-cache.service';
+import { computeRankTier } from '../../common/utils/rank.util';
 
 @Injectable()
 export class StudyService implements OnModuleInit {
@@ -192,7 +193,7 @@ Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
 - **Bước 3:** Lập bảng xét dấu đạo hàm (bảng biến thiên).
 - **Bước 4:** Kết luận các khoảng đồng biến, nghịch biến của hàm số.
           `,
-          videoUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
+          videoUrl: '',
           summary: [
             'f\'(x) > 0 trên khoảng K => Hàm số đồng biến (đồ thị đi lên từ trái sang phải).',
             'f\'(x) < 0 trên khoảng K => Hàm số nghịch biến (đồ thị đi xuống từ trái sang phải).',
@@ -393,6 +394,7 @@ Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
     if (isFirstTimeTheory) bonusXP += 10;
     if (isFirstTimePractice) bonusXP += 15;
 
+    let updatedStats: UserStats | null = null;
     if (bonusXP > 0) {
       let stats = await this.userStatsRepository.findOne({ where: { userId } });
       if (!stats) {
@@ -400,12 +402,13 @@ Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
           userId,
           streakDays: 1,
           lightningPoints: bonusXP,
-          rankTier: 'Đồng',
+          rankTier: computeRankTier(bonusXP),
         });
       } else {
         stats.lightningPoints += bonusXP;
+        stats.rankTier = computeRankTier(stats.lightningPoints);
       }
-      await this.userStatsRepository.save(stats);
+      updatedStats = await this.userStatsRepository.save(stats);
       await this.cacheService.delByPrefix('gamification:leaderboard:');
     }
 
@@ -413,6 +416,7 @@ Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
       message: 'Cập nhật tiến độ học tập thành công',
       progress,
       bonusXP,
+      stats: updatedStats,
     };
   }
 

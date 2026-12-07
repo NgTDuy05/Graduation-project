@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { StudentLayout } from '../../../../../../components/layout/StudentLayout';
 import { studyService } from '../../../../../../services/study.service';
 import { useAuth } from '../../../../../../contexts/AuthContext';
@@ -28,13 +28,47 @@ import {
   Trophy,
   Check,
   ArrowRight,
+  PlayCircle,
 } from 'lucide-react';
 
-export default function LessonDetailPage() {
+function getVideoInfo(rawUrl?: string): { kind: 'iframe' | 'video'; src: string } | null {
+  const url = rawUrl?.trim();
+  if (!url || url.includes('dQw4w9WgXcQ')) return null;
+
+  try {
+    const parsed = new URL(url);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return null;
+
+    if (parsed.hostname.includes('youtube.com')) {
+      if (parsed.pathname.startsWith('/embed/')) {
+        return { kind: 'iframe', src: url };
+      }
+      const videoId = parsed.searchParams.get('v');
+      if (videoId) {
+        return { kind: 'iframe', src: `https://www.youtube.com/embed/${videoId}` };
+      }
+    }
+    if (parsed.hostname === 'youtu.be') {
+      const videoId = parsed.pathname.replace('/', '');
+      if (videoId) {
+        return { kind: 'iframe', src: `https://www.youtube.com/embed/${videoId}` };
+      }
+    }
+    if (/\.(mp4|webm|ogg)(\?.*)?$/i.test(parsed.pathname)) {
+      return { kind: 'video', src: url };
+    }
+    return { kind: 'iframe', src: url };
+  } catch {
+    return null;
+  }
+}
+
+function LessonDetailContent() {
   const params = useParams();
+  const searchParams = useSearchParams();
   const courseSlug = params.courseSlug as string;
   const lessonId = params.lessonId as string;
-  const { user } = useAuth();
+  const { user, updateUserStats } = useAuth();
 
   const [lesson, setLesson] = useState<Lesson | null>(null);
   const [userProgress, setUserProgress] = useState<UserProgress | null>(null);
@@ -98,6 +132,21 @@ export default function LessonDetailPage() {
     }
   }, [lessonId, user?.id]);
 
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (
+      tabParam === 'theory' ||
+      tabParam === 'flashcards' ||
+      tabParam === 'practice' ||
+      tabParam === 'review'
+    ) {
+      setActiveTab(tabParam);
+    }
+    if (searchParams.get('tutor') === 'open') {
+      setIsTutorOpen(true);
+    }
+  }, [searchParams]);
+
   // Handle Complete Theory
   const handleCompleteTheory = async () => {
     try {
@@ -105,6 +154,9 @@ export default function LessonDetailPage() {
         courseSlug,
         completedTheory: true,
       });
+      if (res.stats) {
+        updateUserStats(res.stats);
+      }
       if (res.bonusXP > 0) {
         setBonusXPToast(res.bonusXP);
         setTimeout(() => setBonusXPToast(null), 3000);
@@ -163,6 +215,9 @@ export default function LessonDetailPage() {
         practiceScore: scaledScore,
         wrongQuestionIds: wrongs,
       });
+      if (res.stats) {
+        updateUserStats(res.stats);
+      }
       if (res.bonusXP > 0) {
         setBonusXPToast(res.bonusXP);
         setTimeout(() => setBonusXPToast(null), 3500);
@@ -239,6 +294,7 @@ export default function LessonDetailPage() {
   const flashcards = lesson.flashcards || [];
   const currentCard: FlashcardItem | undefined = flashcards[currentCardIndex];
   const isCurrentCardLearned = currentCard ? learnedCards.includes(currentCard.id) : false;
+  const videoInfo = getVideoInfo(lesson.videoUrl);
 
   return (
     <StudentLayout pageTitle={lesson.title}>
@@ -356,6 +412,34 @@ export default function LessonDetailPage() {
                     </li>
                   ))}
                 </ul>
+              </div>
+            )}
+
+            {/* Video Lesson Player (if available) */}
+            {videoInfo && (
+              <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 shadow-xs space-y-3">
+                <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                  <PlayCircle className="w-4 h-4 text-blue-600" />
+                  <span>Video bài giảng minh họa</span>
+                </div>
+                <div className="aspect-video w-full overflow-hidden rounded-2xl bg-slate-950 border border-slate-200">
+                  {videoInfo.kind === 'video' ? (
+                    <video
+                      src={videoInfo.src}
+                      controls
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <iframe
+                      src={videoInfo.src}
+                      title={`Video bài giảng: ${lesson.title}`}
+                      className="w-full h-full"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                      loading="lazy"
+                    />
+                  )}
+                </div>
               </div>
             )}
 
@@ -661,18 +745,21 @@ export default function LessonDetailPage() {
                         <span className="w-6 h-6 rounded-lg bg-rose-100 text-rose-700 font-bold flex items-center justify-center text-xs flex-shrink-0">
                           !
                         </span>
-                        <h4 className="font-bold text-sm text-slate-900">{q.question}</h4>
+                        <div className="font-bold text-sm text-slate-900 flex-1">
+                          <MathRenderer content={q.question} />
+                        </div>
                       </div>
 
-                      <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs">
-                        <span className="font-bold text-emerald-800">Đáp án chính xác: </span>
-                        <span className="text-emerald-900 font-semibold">
-                          {q.options[q.correctIndex]}
-                        </span>
+                      <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs space-y-1">
+                        <span className="font-bold text-emerald-800 block">Đáp án chính xác:</span>
+                        <div className="text-emerald-900 font-semibold">
+                          <MathRenderer content={q.options[q.correctIndex] || ''} />
+                        </div>
                       </div>
 
-                      <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-2xl border border-slate-100">
-                        <strong>Giải thích:</strong> {q.explanation}
+                      <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-2xl border border-slate-100 space-y-1">
+                        <strong className="block text-slate-700">Giải thích:</strong>
+                        <MathRenderer content={q.explanation} />
                       </div>
                     </div>
                   ))}
@@ -804,5 +891,21 @@ export default function LessonDetailPage() {
         )}
       </div>
     </StudentLayout>
+  );
+}
+
+export default function LessonDetailPage() {
+  return (
+    <Suspense
+      fallback={
+        <StudentLayout pageTitle="Đang tải bài học">
+          <div className="py-20 text-center text-sm text-slate-400">
+            Đang chuẩn bị học liệu...
+          </div>
+        </StudentLayout>
+      }
+    >
+      <LessonDetailContent />
+    </Suspense>
   );
 }

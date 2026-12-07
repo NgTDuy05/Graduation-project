@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { StudentLayout } from '../../../../components/layout/StudentLayout';
 import { studyService } from '../../../../services/study.service';
 import { useAuth } from '../../../../contexts/AuthContext';
@@ -20,10 +20,18 @@ import {
   FileCheck2,
 } from 'lucide-react';
 
-export default function CourseDetailPage() {
+function CourseDetailContent() {
   const params = useParams();
+  const searchParams = useSearchParams();
   const courseSlug = params.courseSlug as string;
   const { user } = useAuth();
+
+  const forwardedParams = new URLSearchParams();
+  const tabParam = searchParams.get('tab');
+  const tutorParam = searchParams.get('tutor');
+  if (tabParam) forwardedParams.set('tab', tabParam);
+  if (tutorParam) forwardedParams.set('tutor', tutorParam);
+  const lessonQuerySuffix = forwardedParams.toString() ? `?${forwardedParams.toString()}` : '';
 
   const [course, setCourse] = useState<Course | null>(null);
   const [progressList, setProgressList] = useState<UserProgress[]>([]);
@@ -193,7 +201,7 @@ export default function CourseDetailPage() {
 
                         <div className="flex items-center gap-3 flex-shrink-0">
                           <Link
-                            href={`/student/study/${course.slug}/lesson/${lesson.lessonId}`}
+                            href={`/student/study/${course.slug}/lesson/${lesson.lessonId}${lessonQuerySuffix}`}
                             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
                           >
                             <PlayCircle className="w-3.5 h-3.5" />
@@ -211,5 +219,21 @@ export default function CourseDetailPage() {
         </div>
       </div>
     </StudentLayout>
+  );
+}
+
+export default function CourseDetailPage() {
+  return (
+    <Suspense
+      fallback={
+        <StudentLayout pageTitle="Chi tiết khoá học">
+          <div className="py-20 text-center text-sm text-slate-400">
+            Đang tải nội dung khoá học...
+          </div>
+        </StudentLayout>
+      }
+    >
+      <CourseDetailContent />
+    </Suspense>
   );
 }

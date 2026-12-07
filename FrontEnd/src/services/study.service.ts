@@ -1,4 +1,5 @@
 import { api } from './api';
+import { UserStats } from '../types/auth';
 import {
   Course,
   CourseDetailResponse,
@@ -43,7 +44,7 @@ export const studyService = {
   async saveProgress(
     lessonId: string,
     payload: SaveProgressPayload,
-  ): Promise<{ message: string; bonusXP: number }> {
+  ): Promise<{ message: string; bonusXP: number; stats?: UserStats | null }> {
     const response = await api.post(`/study/lessons/${lessonId}/progress`, payload);
     return response.data;
   },

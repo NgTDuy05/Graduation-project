@@ -28,7 +28,7 @@ export const Topbar: React.FC<TopbarProps> = ({
   onOpenMobileSidebar,
   title = 'Trang chủ',
 }) => {
-  const { user, setUser, logout } = useAuth();
+  const { user, updateUserStats, logout } = useAuth();
   const [isCheckinLoading, setIsCheckinLoading] = useState(false);
   const [checkinMessage, setCheckinMessage] = useState<string | null>(null);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -48,13 +48,8 @@ export const Topbar: React.FC<TopbarProps> = ({
       setCheckinMessage(result.message);
 
       // Cập nhật lại user stats trong context và localStorage
-      if (user) {
-        const updatedUser = {
-          ...user,
-          stats: result.stats,
-        };
-        setUser(updatedUser);
-        localStorage.setItem('smartlearn_user', JSON.stringify(updatedUser));
+      if (result.stats) {
+        updateUserStats(result.stats);
       }
 
       setTimeout(() => {

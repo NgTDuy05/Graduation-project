@@ -9,6 +9,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserStats } from '../users/entities/user-stats.entity';
 import { RedisCacheService } from '../../common/cache/redis-cache.service';
+import { computeRankTier } from '../../common/utils/rank.util';
 
 @Injectable()
 export class PracticeService implements OnModuleInit {
@@ -385,12 +386,13 @@ export class PracticeService implements OnModuleInit {
         userId,
         streakDays: 1,
         lightningPoints: bonusXP,
-        rankTier: 'Đồng',
+        rankTier: computeRankTier(bonusXP),
       });
     } else {
       stats.lightningPoints += bonusXP;
+      stats.rankTier = computeRankTier(stats.lightningPoints);
     }
-    await this.userStatsRepository.save(stats);
+    const savedStats = await this.userStatsRepository.save(stats);
     await this.cacheService.delByPrefix('gamification:leaderboard:');
 
     return {
@@ -402,6 +404,7 @@ export class PracticeService implements OnModuleInit {
       unansweredCount,
       durationSeconds: dto.durationSeconds,
       bonusXP,
+      stats: savedStats,
       analysis,
     };
   }
