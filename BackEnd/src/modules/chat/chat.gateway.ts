@@ -25,7 +25,8 @@ interface UserTypingPayload {
 
 interface SendMessagePayload {
   classId: number;
-  message: string;
+  message?: string;
+  attachments?: string[];
 }
 
 @WebSocketGateway({
@@ -189,8 +190,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     const authUser = this.getVerifiedUser(client);
     const classId = Number(payload?.classId);
-    const message = payload?.message?.trim();
-    if (!authUser || !classId || !message) return;
+    const message = payload?.message?.trim() || '';
+    const attachments = Array.isArray(payload?.attachments)
+      ? payload.attachments.filter(
+          (url): url is string => typeof url === 'string' && url.startsWith('/uploads/'),
+        )
+      : [];
+
+    if (!authUser || !classId || (!message && attachments.length === 0)) return;
 
     const isMember = await this.chatService.isClassMember(classId, authUser.userId);
     if (!isMember) {
@@ -209,6 +216,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       authUser.fullName,
       authUser.role,
       message,
+      attachments,
     );
 
     // Phát tin nhắn realtime cho tất cả thành viên trong lớp

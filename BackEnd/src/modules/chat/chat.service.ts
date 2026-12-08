@@ -11,6 +11,7 @@ import { ChatMessage, ChatMessageDocument } from './schemas/chat-message.schema'
 import { Announcement, AnnouncementDocument } from './schemas/announcement.schema';
 import { Class } from '../classes/entities/class.entity';
 import { ClassMember } from '../classes/entities/class-member.entity';
+import { NotificationsService } from '../notifications/notifications.service';
 import { CreateAnnouncementDto } from './dto/chat.dto';
 
 @Injectable()
@@ -24,6 +25,7 @@ export class ChatService {
     private readonly classRepository: Repository<Class>,
     @InjectRepository(ClassMember)
     private readonly memberRepository: Repository<ClassMember>,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   /**
@@ -137,7 +139,27 @@ export class ChatService {
       authorName,
       isPinned: dto.isPinned || false,
     });
-    return announcement.save();
+    const savedAnnouncement = await announcement.save();
+
+    const [cls, studentMembers] = await Promise.all([
+      this.classRepository.findOne({ where: { id: classId } }),
+      this.memberRepository.find({
+        where: { classId, roleInClass: 'STUDENT', status: 'APPROVED' },
+      }),
+    ]);
+
+    await this.notificationsService.createForUsers(
+      studentMembers.map((m) => m.userId),
+      {
+        type: 'ANNOUNCEMENT',
+        title: `Thông báo lớp ${cls?.name || ''}: ${dto.title}`.trim(),
+        message: dto.content.slice(0, 140),
+        link: '/student/chat',
+        metadata: { classId },
+      },
+    );
+
+    return savedAnnouncement;
   }
 
   /**

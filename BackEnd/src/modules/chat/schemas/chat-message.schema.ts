@@ -20,7 +20,7 @@ export class ChatMessage {
   @Prop()
   senderAvatar: string;
 
-  @Prop({ required: true })
+  @Prop({ default: '' })
   message: string;
 
   @Prop({ type: [String], default: [] })

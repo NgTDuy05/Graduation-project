@@ -161,13 +161,17 @@ export const classService = {
   },
 
   /**
-   * Học sinh nộp bài tập
+   * Học sinh nộp bài tập (text/link và/hoặc tệp đính kèm ảnh/PDF)
    */
   async submitAssignment(
     assignmentId: number,
     content: string,
+    attachments?: string[],
   ): Promise<{ message: string; submission: AssignmentSubmission }> {
-    const res = await api.post(`/classes/assignments/${assignmentId}/submit`, { content });
+    const res = await api.post(`/classes/assignments/${assignmentId}/submit`, {
+      content,
+      ...(attachments && attachments.length > 0 ? { attachments } : {}),
+    });
     return res.data;
   },
 

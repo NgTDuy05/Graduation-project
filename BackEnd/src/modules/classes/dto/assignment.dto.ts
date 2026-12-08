@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsOptional,
   IsNumber,
+  IsArray,
   Min,
   Max,
 } from 'class-validator';
@@ -55,10 +56,21 @@ export class SubmitAssignmentDto {
   @ApiProperty({
     example: 'Em xin gửi bài giải câu 1-5 theo link Google Drive: https://...',
     description: 'Nội dung nộp bài (văn bản hoặc link nộp bài)',
+    required: false,
   })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty({ message: 'Nội dung bài nộp không được để trống' })
-  content: string;
+  content?: string;
+
+  @ApiProperty({
+    example: ['/uploads/bai-lam-1.jpg'],
+    description: 'Danh sách URL tệp ảnh hoặc PDF đã upload',
+    required: false,
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  attachments?: string[];
 }
 
 export class GradeSubmissionDto {

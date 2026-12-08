@@ -6,6 +6,8 @@ import { StudentLayout } from '../../../components/layout/StudentLayout';
 import { useAuth } from '../../../contexts/AuthContext';
 import { classService } from '../../../services/class.service';
 import { chatService } from '../../../services/chat.service';
+import { uploadService } from '../../../services/upload.service';
+import { AttachmentList } from '../../../components/common/AttachmentList';
 import { getSocket } from '../../../services/socket';
 import { ClassItem } from '../../../types/class';
 import { ChatMessage, Announcement, OnlineUser } from '../../../types/chat';
@@ -20,6 +22,7 @@ import {
   Circle,
   Loader2,
   Calendar,
+  Paperclip,
 } from 'lucide-react';
 
 export default function StudentChatPage() {
@@ -32,6 +35,8 @@ export default function StudentChatPage() {
   const [onlineCount, setOnlineCount] = useState<number>(1);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [inputMessage, setInputMessage] = useState('');
+  const [chatAttachments, setChatAttachments] = useState<string[]>([]);
+  const [isUploadingAttachment, setIsUploadingAttachment] = useState(false);
   const [activePanel, setActivePanel] = useState<'chat' | 'announcements'>('chat');
   const [isLoading, setIsLoading] = useState(true);
 
@@ -167,10 +172,25 @@ export default function StudentChatPage() {
     }, 1500);
   };
 
+  const handleUploadChatAttachment = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingAttachment(true);
+    try {
+      const uploaded = await uploadService.uploadFile(file);
+      setChatAttachments((prev) => [...prev, uploaded.url]);
+    } catch {
+      //
+    } finally {
+      setIsUploadingAttachment(false);
+      e.target.value = '';
+    }
+  };
+
   // Handle send message
   const handleSendMessage = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!inputMessage.trim() || !selectedClass || !user) return;
+    if ((!inputMessage.trim() && chatAttachments.length === 0) || !selectedClass || !user) return;
 
     const socket = getSocket();
     socket.emit('send_message', {
@@ -179,6 +199,7 @@ export default function StudentChatPage() {
       senderName: user.fullName,
       senderRole: user.role,
       message: inputMessage.trim(),
+      attachments: chatAttachments,
     });
 
     socket.emit('typing_stop', {
@@ -187,6 +208,7 @@ export default function StudentChatPage() {
     });
 
     setInputMessage('');
+    setChatAttachments([]);
   };
 
   return (
@@ -335,7 +357,8 @@ export default function StudentChatPage() {
                                   : 'bg-white border border-slate-200/80 text-slate-800 rounded-bl-none shadow-xs'
                               }`}
                             >
-                              {msg.message}
+                              {msg.message && <p className="whitespace-pre-wrap">{msg.message}</p>}
+                              <AttachmentList attachments={msg.attachments} compact />
                             </div>
 
                             <div className="text-[10px] text-slate-400">
@@ -371,11 +394,42 @@ export default function StudentChatPage() {
                   <div ref={messagesEndRef} />
                 </div>
 
+                {/* Attachment Preview Bar */}
+                {chatAttachments.length > 0 && (
+                  <div className="px-4 py-2 bg-slate-50 border-t border-slate-200">
+                    <AttachmentList
+                      attachments={chatAttachments}
+                      editable
+                      compact
+                      onRemove={(idx) =>
+                        setChatAttachments((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                    />
+                  </div>
+                )}
+
                 {/* Input Bar */}
                 <form
                   onSubmit={handleSendMessage}
                   className="p-3 bg-white border-t border-slate-200/80 flex items-center gap-2"
                 >
+                  <label
+                    title="Đính kèm ảnh hoặc PDF"
+                    className="w-10 h-10 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer flex-shrink-0 transition-colors"
+                  >
+                    {isUploadingAttachment ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                    ) : (
+                      <Paperclip className="w-4 h-4" />
+                    )}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+                      disabled={isUploadingAttachment}
+                      onChange={handleUploadChatAttachment}
+                      className="sr-only"
+                    />
+                  </label>
                   <input
                     type="text"
                     value={inputMessage}
@@ -385,7 +439,7 @@ export default function StudentChatPage() {
                   />
                   <button
                     type="submit"
-                    disabled={!inputMessage.trim()}
+                    disabled={(!inputMessage.trim() && chatAttachments.length === 0) || isUploadingAttachment}
                     className="w-10 h-10 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center disabled:opacity-40 transition-colors cursor-pointer"
                   >
                     <Send className="w-4 h-4" />

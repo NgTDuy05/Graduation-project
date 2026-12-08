@@ -12,6 +12,8 @@ build/
 .next/
 out/
 certs/
+/uploads/
+/BackEnd/uploads/
 # Environment files
 .env
 .env.local

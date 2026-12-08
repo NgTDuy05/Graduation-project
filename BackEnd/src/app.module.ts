@@ -13,6 +13,8 @@ import { ChatModule } from './modules/chat/chat.module';
 import { PracticeModule } from './modules/practice/practice.module';
 import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module';
 import { ParentModule } from './modules/parent/parent.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { UploadsModule } from './modules/uploads/uploads.module';
 
 @Module({
   imports: [
@@ -36,6 +38,8 @@ import { ParentModule } from './modules/parent/parent.module';
     PracticeModule,
     SubscriptionsModule,
     ParentModule,
+    NotificationsModule,
+    UploadsModule,
   ],
   controllers: [],
   providers: [],

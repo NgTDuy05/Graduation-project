@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS `assignment_submissions` (
   `student_id` INT NOT NULL,
   `status` ENUM('CHUA_LAM', 'DANG_LAM', 'DA_NOP', 'QUA_HAN') NOT NULL DEFAULT 'CHUA_LAM',
   `content` TEXT NULL COMMENT 'Nội dung nộp bài (văn bản/link/file)',
+  `attachments` JSON NULL COMMENT 'Danh sách URL tệp đính kèm (ảnh/PDF)',
   `score` DECIMAL(4, 2) NULL COMMENT 'Điểm số từ 0.00 đến 10.00',
   `feedback` TEXT NULL COMMENT 'Lời phê / nhận xét của giáo viên',
   `submitted_at` DATETIME NULL,

@@ -16,6 +16,7 @@ import {
   SubmissionStatus,
 } from './entities/assignment-submission.entity';
 import { User, UserRole } from '../users/entities/user.entity';
+import { NotificationsService } from '../notifications/notifications.service';
 import { CreateClassDto } from './dto/create-class.dto';
 import {
   CreateAssignmentDto,
@@ -39,6 +40,7 @@ export class ClassesService {
     private readonly submissionRepository: Repository<AssignmentSubmission>,
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   /**
@@ -382,6 +384,15 @@ export class ClassesService {
       );
     }
 
+    await this.notificationsService.createForUser({
+      userId: student.id,
+      type: 'CLASS',
+      title: `Bạn đã được thêm vào lớp ${cls.name}`,
+      message: `Môn ${cls.subject} • Khối ${cls.grade}. Nhấn để xem bài tập và thông báo lớp.`,
+      link: `/student/classes/${cls.id}`,
+      metadata: { classId: cls.id },
+    });
+
     return {
       message: `Đã thêm học sinh ${student.fullName} (Mã: ${student.studentCode}) vào lớp!`,
       student,
@@ -432,6 +443,19 @@ export class ClassesService {
       );
     }
 
+    await this.notificationsService.createForUsers(
+      studentMembers.map((sm) => sm.userId),
+      {
+        type: 'ASSIGNMENT',
+        title: `Bài tập mới trong lớp ${cls.name}`,
+        message: `${savedAssignment.title} — Hạn nộp: ${new Date(
+          savedAssignment.deadline,
+        ).toLocaleString('vi-VN')}`,
+        link: `/student/classes/${cls.id}`,
+        metadata: { classId: cls.id, assignmentId: savedAssignment.id },
+      },
+    );
+
     return savedAssignment;
   }
 
@@ -441,7 +465,7 @@ export class ClassesService {
   async extendDeadline(teacherId: number, assignmentId: number, dto: ExtendDeadlineDto) {
     const asg = await this.assignmentRepository.findOne({
       where: { id: assignmentId },
-      relations: ['class'],
+      relations: ['class', 'class.members'],
     });
 
     if (!asg) throw new NotFoundException('Không tìm thấy bài tập');
@@ -455,6 +479,22 @@ export class ClassesService {
     });
 
     await this.extensionRepository.save(extension);
+
+    const targetIds = dto.studentId
+      ? [dto.studentId]
+      : (asg.class.members || [])
+          .filter((m) => m.roleInClass === 'STUDENT' && m.status === 'APPROVED')
+          .map((m) => m.userId);
+
+    await this.notificationsService.createForUsers(targetIds, {
+      type: 'DEADLINE',
+      title: `Gia hạn hạn nộp: ${asg.title}`,
+      message: `Hạn nộp mới đến ${new Date(dto.extendedDeadline).toLocaleString('vi-VN')}${
+        dto.reason ? ` (${dto.reason})` : ''
+      }`,
+      link: `/student/classes/${asg.classId}`,
+      metadata: { classId: asg.classId, assignmentId: asg.id },
+    });
 
     return {
       message: dto.studentId
@@ -493,6 +533,17 @@ export class ClassesService {
       throw new BadRequestException('Đã quá thời hạn nộp bài tập và bài tập không cho phép nộp muộn');
     }
 
+    const trimmedContent = dto.content?.trim() || '';
+    const safeAttachments = (dto.attachments || []).filter(
+      (url) => typeof url === 'string' && url.startsWith('/uploads/'),
+    );
+
+    if (!trimmedContent && safeAttachments.length === 0) {
+      throw new BadRequestException(
+        'Vui lòng nhập nội dung bài làm hoặc đính kèm ít nhất 1 tệp ảnh/PDF',
+      );
+    }
+
     let submission = await this.submissionRepository.findOne({
       where: { assignmentId, studentId },
     });
@@ -504,7 +555,8 @@ export class ClassesService {
       });
     }
 
-    submission.content = dto.content;
+    submission.content = trimmedContent;
+    submission.attachments = safeAttachments.length > 0 ? safeAttachments : null;
     submission.submittedAt = now;
     submission.status = isLate ? SubmissionStatus.QUA_HAN : SubmissionStatus.DA_NOP;
 
@@ -568,6 +620,21 @@ export class ClassesService {
     sub.gradedAt = new Date();
 
     await this.submissionRepository.save(sub);
+
+    await this.notificationsService.createForUser({
+      userId: sub.studentId,
+      type: 'GRADE',
+      title: `Bài tập đã được chấm: ${sub.assignment.title}`,
+      message: `Điểm của bạn: ${dto.score}/10${
+        dto.feedback ? ` — Nhận xét: "${dto.feedback}"` : ''
+      }`,
+      link: `/student/classes/${sub.assignment.classId}`,
+      metadata: {
+        classId: sub.assignment.classId,
+        assignmentId: sub.assignmentId,
+        score: dto.score,
+      },
+    });
 
     return {
       message: `Đã chấm điểm cho học sinh ${sub.student.fullName}: ${dto.score} điểm`,

@@ -40,6 +40,9 @@ export class AssignmentSubmission {
   @Column({ type: 'text', nullable: true })
   content: string;
 
+  @Column({ type: 'json', nullable: true })
+  attachments: string[] | null;
+
   @Column({ type: 'decimal', precision: 4, scale: 2, nullable: true })
   score: number;
 

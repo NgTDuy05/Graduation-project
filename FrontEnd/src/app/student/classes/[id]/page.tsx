@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { StudentLayout } from '../../../../components/layout/StudentLayout';
 import { classService } from '../../../../services/class.service';
+import { uploadService } from '../../../../services/upload.service';
+import { AttachmentList } from '../../../../components/common/AttachmentList';
 import { useAuth } from '../../../../contexts/AuthContext';
 import {
   ClassItem,
@@ -26,6 +28,7 @@ import {
   Sparkles,
   Copy,
   Check,
+  Paperclip,
 } from 'lucide-react';
 
 export default function StudentClassDetailPage() {
@@ -41,6 +44,8 @@ export default function StudentClassDetailPage() {
   // Submit modal
   const [submittingAssignment, setSubmittingAssignment] = useState<Assignment | null>(null);
   const [submitContent, setSubmitContent] = useState('');
+  const [submitAttachments, setSubmitAttachments] = useState<string[]>([]);
+  const [isUploadingFile, setIsUploadingFile] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [submitSuccess, setSubmitSuccess] = useState('');
@@ -71,9 +76,26 @@ export default function StudentClassDetailPage() {
     }
   };
 
+  const handleUploadSubmissionFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingFile(true);
+    setSubmitError('');
+    try {
+      const uploaded = await uploadService.uploadFile(file);
+      setSubmitAttachments((prev) => [...prev, uploaded.url]);
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { message?: string } } };
+      setSubmitError(error.response?.data?.message || 'Tải tệp lên thất bại!');
+    } finally {
+      setIsUploadingFile(false);
+      e.target.value = '';
+    }
+  };
+
   const handleSubmitAssignment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!submittingAssignment || !submitContent.trim()) return;
+    if (!submittingAssignment || (!submitContent.trim() && submitAttachments.length === 0)) return;
 
     setIsSubmitting(true);
     setSubmitError('');
@@ -83,12 +105,14 @@ export default function StudentClassDetailPage() {
       const res = await classService.submitAssignment(
         submittingAssignment.id,
         submitContent.trim(),
+        submitAttachments,
       );
       setSubmitSuccess(res.message);
       fetchClassDetail();
       setTimeout(() => {
         setSubmittingAssignment(null);
         setSubmitContent('');
+        setSubmitAttachments([]);
         setSubmitSuccess('');
       }, 1500);
     } catch (err: unknown) {
@@ -270,6 +294,16 @@ export default function StudentClassDetailPage() {
                         </span>
                       </div>
 
+                      {/* Submitted Attachments Preview */}
+                      {mySub?.attachments && mySub.attachments.length > 0 && (
+                        <div className="pt-1">
+                          <span className="text-[11px] font-semibold text-slate-500 block">
+                            Tệp đã đính kèm:
+                          </span>
+                          <AttachmentList attachments={mySub.attachments} compact />
+                        </div>
+                      )}
+
                       {/* Display Score & Feedback if graded */}
                       {hasScore && (
                         <div className="mt-3 p-3.5 rounded-2xl bg-indigo-50 border border-indigo-100 text-xs space-y-1">
@@ -291,6 +325,9 @@ export default function StudentClassDetailPage() {
                         onClick={() => {
                           setSubmittingAssignment(asg);
                           setSubmitContent(mySub?.content || '');
+                          setSubmitAttachments(mySub?.attachments || []);
+                          setSubmitError('');
+                          setSubmitSuccess('');
                         }}
                         className="py-2.5 px-5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
                       >
@@ -378,11 +415,44 @@ export default function StudentClassDetailPage() {
                     Nội dung bài làm hoặc Link bài giải (Google Docs, Drive, Github...)
                   </label>
                   <textarea
-                    rows={5}
+                    rows={4}
                     value={submitContent}
                     onChange={(e) => setSubmitContent(e.target.value)}
                     placeholder="Nhập câu trả lời hoặc dán đường dẫn link bài làm của em tại đây..."
                     className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs sm:text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-600 transition-all"
+                  />
+                </div>
+
+                {/* Upload image / PDF attachment */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer transition-colors">
+                      {isUploadingFile ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+                      ) : (
+                        <Paperclip className="w-3.5 h-3.5 text-indigo-600" />
+                      )}
+                      <span>
+                        {isUploadingFile ? 'Đang tải tệp...' : 'Đính kèm ảnh bài làm / PDF'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+                        disabled={isUploadingFile}
+                        onChange={handleUploadSubmissionFile}
+                        className="sr-only"
+                      />
+                    </label>
+                    <span className="text-[11px] text-slate-400">JPG, PNG, WEBP, PDF ≤ 10MB</span>
+                  </div>
+
+                  <AttachmentList
+                    attachments={submitAttachments}
+                    editable
+                    compact
+                    onRemove={(idx) =>
+                      setSubmitAttachments((prev) => prev.filter((_, i) => i !== idx))
+                    }
                   />
                 </div>
 
@@ -396,7 +466,11 @@ export default function StudentClassDetailPage() {
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmitting || !submitContent.trim()}
+                    disabled={
+                      isSubmitting ||
+                      isUploadingFile ||
+                      (!submitContent.trim() && submitAttachments.length === 0)
+                    }
                     className="px-6 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {isSubmitting ? (

@@ -18,6 +18,7 @@ export interface AssignmentSubmission {
   studentId: number;
   status: SubmissionStatus;
   content?: string;
+  attachments?: string[] | null;
   score?: number | null;
   feedback?: string | null;
   submittedAt?: string | null;
