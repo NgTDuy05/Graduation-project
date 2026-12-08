@@ -17,6 +17,7 @@ interface AuthContextType {
   redirectByRole: (role: UserRole) => void;
   setUser: React.Dispatch<React.SetStateAction<User | null>>;
   updateUserStats: (stats: UserStats) => void;
+  updateUserProfile: (updatedUser: User) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -128,6 +129,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, []);
 
+  const updateUserProfile = useCallback((updatedUser: User) => {
+    setUser(updatedUser);
+    localStorage.setItem('smartlearn_user', JSON.stringify(updatedUser));
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -141,6 +147,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         redirectByRole,
         setUser,
         updateUserStats,
+        updateUserProfile,
       }}
     >
       {children}

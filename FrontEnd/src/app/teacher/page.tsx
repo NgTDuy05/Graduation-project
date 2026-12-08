@@ -1,12 +1,15 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { useAuth } from '../../contexts/AuthContext';
 import { ProtectedRoute } from '../../components/auth/ProtectedRoute';
 import { classService } from '../../services/class.service';
 import { chatService } from '../../services/chat.service';
 import { practiceService } from '../../services/practice.service';
 import { subscriptionService, PlanType } from '../../services/subscription.service';
+import { uploadService } from '../../services/upload.service';
+import { AttachmentList } from '../../components/common/AttachmentList';
 import { getSocket } from '../../services/socket';
 import { SubscriptionModal } from '../../components/subscription/SubscriptionModal';
 import {
@@ -42,6 +45,9 @@ import {
   Target,
   Plus,
   X,
+  Paperclip,
+  User as UserIcon,
+  Loader2,
 } from 'lucide-react';
 
 interface TeacherOverview {
@@ -153,6 +159,8 @@ export default function TeacherPortalPage() {
   const [onlineCount, setOnlineCount] = useState<number>(1);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [chatInput, setChatInput] = useState('');
+  const [chatAttachments, setChatAttachments] = useState<string[]>([]);
+  const [isUploadingChatFile, setIsUploadingChatFile] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -606,9 +614,24 @@ export default function TeacherPortalPage() {
     }, 1500);
   };
 
+  const handleUploadTeacherChatFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingChatFile(true);
+    try {
+      const uploaded = await uploadService.uploadFile(file);
+      setChatAttachments((prev) => [...prev, uploaded.url]);
+    } catch {
+      //
+    } finally {
+      setIsUploadingChatFile(false);
+      e.target.value = '';
+    }
+  };
+
   const handleSendChatMessage = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim() || !selectedClass || !user) return;
+    if ((!chatInput.trim() && chatAttachments.length === 0) || !selectedClass || !user) return;
 
     const socket = getSocket();
     socket.emit('send_message', {
@@ -617,12 +640,14 @@ export default function TeacherPortalPage() {
       senderName: user.fullName,
       senderRole: user.role,
       message: chatInput.trim(),
+      attachments: chatAttachments,
     });
     socket.emit('typing_stop', {
       classId: selectedClass.id,
       userId: user.id,
     });
     setChatInput('');
+    setChatAttachments([]);
   };
 
   const handleAddDraftQuestion = () => {
@@ -762,9 +787,14 @@ export default function TeacherPortalPage() {
               <span>Gói {planType}</span>
             </button>
 
-            <span className="text-xs font-bold text-slate-700 hidden md:inline">
-              {user?.fullName}
-            </span>
+            <Link
+              href="/profile"
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 transition-colors"
+              title="Hồ sơ cá nhân & Đổi mật khẩu"
+            >
+              <UserIcon className="w-3.5 h-3.5 text-indigo-600" />
+              <span>{user?.fullName}</span>
+            </Link>
 
             <button
               type="button"
@@ -1371,7 +1401,8 @@ export default function TeacherPortalPage() {
                                         : 'bg-white border border-slate-200 text-slate-800 rounded-bl-none'
                                     }`}
                                   >
-                                    {msg.message}
+                                    {msg.message && <p className="whitespace-pre-wrap">{msg.message}</p>}
+                                    <AttachmentList attachments={msg.attachments} compact />
                                   </div>
                                   <div className="text-[10px] text-slate-400">
                                     {new Date(msg.createdAt).toLocaleTimeString('vi-VN', {
@@ -1397,10 +1428,40 @@ export default function TeacherPortalPage() {
                         <div ref={messagesEndRef} />
                       </div>
 
+                      {chatAttachments.length > 0 && (
+                        <div className="px-4 py-2 bg-slate-50 border-t border-slate-200">
+                          <AttachmentList
+                            attachments={chatAttachments}
+                            editable
+                            compact
+                            onRemove={(idx) =>
+                              setChatAttachments((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                          />
+                        </div>
+                      )}
+
                       <form
                         onSubmit={handleSendChatMessage}
                         className="p-3 bg-white border-t border-slate-200/80 flex items-center gap-2"
                       >
+                        <label
+                          title="Đính kèm ảnh hoặc PDF"
+                          className="w-10 h-10 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer flex-shrink-0 transition-colors"
+                        >
+                          {isUploadingChatFile ? (
+                            <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                          ) : (
+                            <Paperclip className="w-4 h-4" />
+                          )}
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+                            disabled={isUploadingChatFile}
+                            onChange={handleUploadTeacherChatFile}
+                            className="sr-only"
+                          />
+                        </label>
                         <input
                           type="text"
                           value={chatInput}
@@ -1410,7 +1471,7 @@ export default function TeacherPortalPage() {
                         />
                         <button
                           type="submit"
-                          disabled={!chatInput.trim()}
+                          disabled={(!chatInput.trim() && chatAttachments.length === 0) || isUploadingChatFile}
                           className="w-10 h-10 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center disabled:opacity-40 cursor-pointer"
                         >
                           <Send className="w-4 h-4" />
@@ -1521,9 +1582,13 @@ export default function TeacherPortalPage() {
                                   <p className="text-xs text-slate-700 bg-slate-50 p-2.5 rounded-xl border border-slate-100 break-words">
                                     {sub.content}
                                   </p>
+                                ) : sub.attachments && sub.attachments.length > 0 ? (
+                                  <p className="text-xs text-slate-500 italic">Học sinh nộp qua tệp đính kèm:</p>
                                 ) : (
                                   <p className="text-xs text-slate-400 italic">Chưa nộp bài</p>
                                 )}
+
+                                <AttachmentList attachments={sub.attachments} compact />
 
                                 {sub.score !== null && sub.score !== undefined && (
                                   <div className="text-xs font-bold text-indigo-700 flex items-center gap-1">
@@ -1930,8 +1995,9 @@ export default function TeacherPortalPage() {
               <div className="p-3 bg-slate-50 rounded-2xl text-xs space-y-1">
                 <span className="font-semibold text-slate-700">Bài làm của học sinh:</span>
                 <p className="text-slate-800 break-words">
-                  {gradingSub.content || '(Chưa có nội dung)'}
+                  {gradingSub.content || (gradingSub.attachments?.length ? '(Nộp qua tệp đính kèm)' : '(Chưa có nội dung)')}
                 </p>
+                <AttachmentList attachments={gradingSub.attachments} compact />
               </div>
 
               <form onSubmit={handleGradeSubmit} className="space-y-4">

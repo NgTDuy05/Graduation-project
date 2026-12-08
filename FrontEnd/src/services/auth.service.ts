@@ -32,6 +32,30 @@ export const authService = {
   },
 
   /**
+   * Cập nhật thông tin hồ sơ cá nhân
+   */
+  async updateProfile(payload: {
+    fullName?: string;
+    phoneNumber?: string;
+    avatarUrl?: string;
+  }): Promise<{ message: string; user: User }> {
+    const response = await api.patch<{ message: string; user: User }>('/auth/profile', payload);
+    return response.data;
+  },
+
+  /**
+   * Đổi mật khẩu tài khoản
+   */
+  async changePassword(payload: {
+    currentPassword: string;
+    newPassword: string;
+    confirmNewPassword: string;
+  }): Promise<{ message: string }> {
+    const response = await api.post<{ message: string }>('/auth/change-password', payload);
+    return response.data;
+  },
+
+  /**
    * Đăng xuất tài khoản
    */
   async logout(): Promise<{ message: string }> {

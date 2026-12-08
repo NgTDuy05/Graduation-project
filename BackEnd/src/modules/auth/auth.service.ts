@@ -10,6 +10,7 @@ import { UsersService } from '../users/users.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
+import { UpdateProfileDto, ChangePasswordDto } from './dto/profile.dto';
 import { User } from '../users/entities/user.entity';
 
 @Injectable()
@@ -190,5 +191,43 @@ export class AuthService {
   async logout(userId: number) {
     await this.usersService.updateRefreshToken(userId, null);
     return { message: 'Đăng xuất thành công' };
+  }
+
+  /**
+   * Cập nhật hồ sơ cá nhân của người dùng hiện tại
+   */
+  async updateProfile(userId: number, dto: UpdateProfileDto) {
+    const updatedUser = await this.usersService.updateProfile(userId, dto);
+    return {
+      message: 'Cập nhật hồ sơ cá nhân thành công',
+      user: updatedUser,
+    };
+  }
+
+  /**
+   * Đổi mật khẩu của người dùng hiện tại
+   */
+  async changePassword(userId: number, dto: ChangePasswordDto) {
+    if (dto.newPassword !== dto.confirmNewPassword) {
+      throw new BadRequestException('Mật khẩu xác nhận không khớp với mật khẩu mới');
+    }
+
+    const userWithPassword = await this.usersService.findByIdWithPassword(userId);
+    if (!userWithPassword) {
+      throw new UnauthorizedException('Người dùng không tồn tại');
+    }
+
+    const isValid = await bcrypt.compare(
+      dto.currentPassword,
+      userWithPassword.password,
+    );
+    if (!isValid) {
+      throw new BadRequestException('Mật khẩu hiện tại không chính xác');
+    }
+
+    const hashedPassword = await bcrypt.hash(dto.newPassword, 10);
+    await this.usersService.updatePassword(userId, hashedPassword);
+
+    return { message: 'Đổi mật khẩu thành công' };
   }
 }

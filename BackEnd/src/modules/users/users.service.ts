@@ -123,4 +123,31 @@ export class UsersService {
   async updateRefreshToken(userId: number, refreshToken: string | null): Promise<void> {
     await this.userRepository.update(userId, { refreshToken });
   }
+
+  async findByIdWithPassword(id: number): Promise<User | null> {
+    return this.userRepository
+      .createQueryBuilder('user')
+      .addSelect('user.password')
+      .where('user.id = :id', { id })
+      .getOne();
+  }
+
+  async updateProfile(
+    userId: number,
+    data: { fullName?: string; phoneNumber?: string; avatarUrl?: string },
+  ): Promise<User | null> {
+    const updateData: Partial<User> = {};
+    if (data.fullName !== undefined) updateData.fullName = data.fullName.trim();
+    if (data.phoneNumber !== undefined) updateData.phoneNumber = data.phoneNumber.trim();
+    if (data.avatarUrl !== undefined) updateData.avatarUrl = data.avatarUrl.trim();
+
+    if (Object.keys(updateData).length > 0) {
+      await this.userRepository.update(userId, updateData);
+    }
+    return this.findById(userId);
+  }
+
+  async updatePassword(userId: number, hashedPassword: string): Promise<void> {
+    await this.userRepository.update(userId, { password: hashedPassword });
+  }
 }

@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '../../contexts/AuthContext';
+import { resolveFileUrl } from '../../services/upload.service';
 import {
   GraduationCap,
   LayoutDashboard,
@@ -193,19 +194,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {!isCollapsed ? (
             <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3 space-y-2.5">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 min-w-9 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center text-sm shadow-xs">
-                    {user?.fullName?.charAt(0).toUpperCase() || 'H'}
-                  </div>
+                <Link
+                  href="/profile"
+                  onClick={closeMobileSidebar}
+                  className="flex items-center gap-2.5 min-w-0 group"
+                  title="Hồ sơ cá nhân"
+                >
+                  {user?.avatarUrl ? (
+                    <img
+                      src={resolveFileUrl(user.avatarUrl)}
+                      alt={user.fullName}
+                      className="w-9 h-9 min-w-9 rounded-xl object-cover shadow-xs"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 min-w-9 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center text-sm shadow-xs">
+                      {user?.fullName?.charAt(0).toUpperCase() || 'H'}
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-slate-900 truncate">
+                    <p className="text-xs font-bold text-slate-900 truncate group-hover:text-blue-600 transition-colors">
                       {user?.fullName || 'Học sinh'}
                     </p>
                     <p className="text-[11px] text-slate-500 truncate">
                       @{user?.username}
                     </p>
                   </div>
-                </div>
+                </Link>
 
                 <button
                   onClick={logout}
