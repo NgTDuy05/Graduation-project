@@ -1,4 +1,10 @@
-import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -13,6 +19,10 @@ import { Repository } from 'typeorm';
 import { UserStats } from '../users/entities/user-stats.entity';
 import { RedisCacheService } from '../../common/cache/redis-cache.service';
 import { computeRankTier } from '../../common/utils/rank.util';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { PlanType } from '../subscriptions/entities/subscription.entity';
+
+const FREE_AI_TUTOR_DAILY_LIMIT = 10;
 
 @Injectable()
 export class StudyService implements OnModuleInit {
@@ -31,6 +41,7 @@ export class StudyService implements OnModuleInit {
     private readonly userStatsRepository: Repository<UserStats>,
     private readonly configService: ConfigService,
     private readonly cacheService: RedisCacheService,
+    private readonly subscriptionsService: SubscriptionsService,
   ) {
     const apiKey = this.configService.get<string>('GEMINI_API_KEY')?.trim();
     this.geminiModel =
@@ -420,10 +431,73 @@ Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
     };
   }
 
+  private getAiTutorDailyContext(userId: number) {
+    const now = new Date();
+    const dateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate(),
+    ).padStart(2, '0')}`;
+    const endOfDay = new Date(now);
+    endOfDay.setHours(23, 59, 59, 999);
+    const ttlSeconds = Math.max(60, Math.ceil((endOfDay.getTime() - now.getTime()) / 1000));
+    return {
+      redisKey: `ai-tutor:quota:${userId}:${dateKey}`,
+      ttlSeconds,
+    };
+  }
+
   /**
-   * Hỏi đáp Gia sư AI SmartLearn (Tích hợp Google Gemini API)
+   * Kiểm tra hạn mức hỏi đáp Gia sư AI trong ngày theo gói FREE / PRO
    */
-  async askTutor(dto: AskTutorDto) {
+  async getAiTutorQuota(userId: number) {
+    const subInfo = await this.subscriptionsService.getMySubscription(userId);
+    const planType = subInfo.current?.planType || PlanType.FREE;
+    const isUnlimited = planType === PlanType.PRO;
+    const { redisKey } = this.getAiTutorDailyContext(userId);
+    const used = await this.cacheService.getNumber(redisKey);
+
+    return {
+      planType,
+      isUnlimited,
+      limit: isUnlimited ? null : FREE_AI_TUTOR_DAILY_LIMIT,
+      used,
+      remaining: isUnlimited ? null : Math.max(0, FREE_AI_TUTOR_DAILY_LIMIT - used),
+    };
+  }
+
+  /**
+   * Hỏi đáp Gia sư AI SmartLearn (Tích hợp Google Gemini API + kiểm soát hạn mức Redis FREE/PRO)
+   */
+  async askTutor(dto: AskTutorDto, userId?: number) {
+    let quota: {
+      planType: PlanType;
+      isUnlimited: boolean;
+      limit: number | null;
+      used: number;
+      remaining: number | null;
+    } | null = null;
+
+    if (userId) {
+      quota = await this.getAiTutorQuota(userId);
+      if (!quota.isUnlimited && quota.used >= FREE_AI_TUTOR_DAILY_LIMIT) {
+        throw new ForbiddenException(
+          `Bạn đã dùng hết ${FREE_AI_TUTOR_DAILY_LIMIT} lượt hỏi Gia sư AI miễn phí hôm nay. Nâng cấp SmartLearn PRO để hỏi đáp không giới hạn!`,
+        );
+      }
+    }
+
+    const consumeQuota = async () => {
+      if (!userId || !quota) return undefined;
+      if (quota.isUnlimited) return quota;
+
+      const { redisKey, ttlSeconds } = this.getAiTutorDailyContext(userId);
+      const nextUsed = await this.cacheService.incrWithTtl(redisKey, ttlSeconds);
+      return {
+        ...quota,
+        used: nextUsed,
+        remaining: Math.max(0, FREE_AI_TUTOR_DAILY_LIMIT - nextUsed),
+      };
+    };
+
     const lesson = await this.lessonModel.findOne({ lessonId: dto.lessonId }).exec();
     const lessonTitle = lesson?.title || dto.lessonTitle || 'Bài học SmartLearn';
     const summaryText = lesson?.summary?.length
@@ -461,12 +535,14 @@ Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
 
         const outputText = interaction.output_text?.trim();
         if (outputText) {
+          const updatedQuota = await consumeQuota();
           return {
             tutorName: 'Gia sư SmartLearn AI (Gemini)',
             response: outputText,
             interactionId: interaction.id,
             model: this.geminiModel,
             poweredByGemini: true,
+            ...(updatedQuota ? { quota: updatedQuota } : {}),
           };
         }
       } catch (error) {
@@ -483,9 +559,12 @@ Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
       ? lesson.summary.map((s) => `• ${s}`).join('\n')
       : '• Xem kỹ phần định nghĩa và các ví dụ mẫu trong mục Lý thuyết.\n• Luyện lại bộ Flashcard để ghi nhớ công thức trọng tâm.';
 
+    const updatedQuota = await consumeQuota();
+
     return {
       tutorName: 'Gia sư SmartLearn AI',
       poweredByGemini: false,
+      ...(updatedQuota ? { quota: updatedQuota } : {}),
       response:
         `Chào em! Thầy đã nhận được câu hỏi của em về **"${lessonTitle}"**:\n` +
         `> "${dto.question}"\n\n` +

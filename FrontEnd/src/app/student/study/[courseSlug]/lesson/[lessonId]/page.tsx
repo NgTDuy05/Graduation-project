@@ -93,6 +93,14 @@ function LessonDetailContent() {
   const [isTutorOpen, setIsTutorOpen] = useState(false);
   const [tutorInteractionId, setTutorInteractionId] = useState<string | undefined>(undefined);
   const [isGeminiPowered, setIsGeminiPowered] = useState<boolean | null>(null);
+  const [tutorQuota, setTutorQuota] = useState<{
+    planType: 'FREE' | 'PRO';
+    isUnlimited: boolean;
+    limit: number | null;
+    used: number;
+    remaining: number | null;
+  } | null>(null);
+  const [isQuotaExceeded, setIsQuotaExceeded] = useState(false);
   const [tutorMessages, setTutorMessages] = useState<Array<{ sender: 'user' | 'tutor'; text: string }>>([
     {
       sender: 'tutor',
@@ -146,6 +154,18 @@ function LessonDetailContent() {
       setIsTutorOpen(true);
     }
   }, [searchParams]);
+
+  useEffect(() => {
+    if (user && isTutorOpen) {
+      studyService
+        .getAiTutorQuota()
+        .then((q) => {
+          setTutorQuota(q);
+          setIsQuotaExceeded(!q.isUnlimited && (q.remaining ?? 0) <= 0);
+        })
+        .catch(() => {});
+    }
+  }, [user, isTutorOpen]);
 
   // Handle Complete Theory
   const handleCompleteTheory = async () => {
@@ -250,15 +270,33 @@ function LessonDetailContent() {
       if (typeof res.poweredByGemini === 'boolean') {
         setIsGeminiPowered(res.poweredByGemini);
       }
+      if (res.quota) {
+        setTutorQuota(res.quota);
+        setIsQuotaExceeded(!res.quota.isUnlimited && (res.quota.remaining ?? 0) <= 0);
+      }
       setTutorMessages((prev) => [
         ...prev,
         { sender: 'tutor', text: res.response },
       ]);
-    } catch {
-      setTutorMessages((prev) => [
-        ...prev,
-        { sender: 'tutor', text: 'Xin lỗi em, hiện tại kết nối gia sư đang bận. Em vui lòng thử lại sau giây lát nhé!' },
-      ]);
+    } catch (err: unknown) {
+      const error = err as { response?: { status?: number; data?: { message?: string } } };
+      if (error.response?.status === 403) {
+        setIsQuotaExceeded(true);
+        setTutorMessages((prev) => [
+          ...prev,
+          {
+            sender: 'tutor',
+            text:
+              error.response?.data?.message ||
+              'Bạn đã dùng hết 10 lượt hỏi Gia sư AI miễn phí hôm nay. Nâng cấp SmartLearn PRO để hỏi đáp không giới hạn!',
+          },
+        ]);
+      } else {
+        setTutorMessages((prev) => [
+          ...prev,
+          { sender: 'tutor', text: 'Xin lỗi em, hiện tại kết nối gia sư đang bận. Em vui lòng thử lại sau giây lát nhé!' },
+        ]);
+      }
     } finally {
       setIsTutorThinking(false);
     }
@@ -798,11 +836,18 @@ function LessonDetailContent() {
                     <Bot className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="font-bold text-sm flex items-center gap-1.5">
+                    <h3 className="font-bold text-sm flex items-center gap-1.5 flex-wrap">
                       <span>Gia sư SmartLearn AI</span>
                       <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/20 font-semibold">
                         {isGeminiPowered === false ? 'Smart Tutor' : 'Gemini AI'}
                       </span>
+                      {tutorQuota && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-400/90 text-slate-900 font-extrabold">
+                          {tutorQuota.isUnlimited
+                            ? 'PRO • Không giới hạn'
+                            : `Còn ${tutorQuota.remaining ?? 0}/${tutorQuota.limit ?? 10} lượt`}
+                        </span>
+                      )}
                     </h3>
                     <p className="text-[11px] text-blue-100">Trợ lý học tập thông minh 24/7</p>
                   </div>
@@ -865,21 +910,41 @@ function LessonDetailContent() {
                 </button>
               </div>
 
+              {/* Quota Exceeded Banner */}
+              {isQuotaExceeded && (
+                <div className="px-4 py-2.5 bg-amber-50 border-t border-amber-200 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-amber-900 font-semibold">
+                    Đã hết lượt miễn phí hôm nay
+                  </span>
+                  <Link
+                    href="/student/subscription"
+                    className="px-3 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold whitespace-nowrap transition-colors"
+                  >
+                    Nâng cấp PRO
+                  </Link>
+                </div>
+              )}
+
               {/* Input Area */}
               <div className="p-3 bg-white border-t border-slate-200 flex items-center gap-2">
                 <input
                   type="text"
                   value={tutorInput}
+                  disabled={isQuotaExceeded}
                   onChange={(e) => setTutorInput(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') handleSendTutorMessage();
                   }}
-                  placeholder="Nhập thắc mắc của em..."
-                  className="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs sm:text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 transition-all"
+                  placeholder={
+                    isQuotaExceeded
+                      ? 'Nâng cấp SmartLearn PRO để hỏi tiếp...'
+                      : 'Nhập thắc mắc của em...'
+                  }
+                  className="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs sm:text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 transition-all disabled:opacity-60"
                 />
                 <button
                   type="button"
-                  disabled={!tutorInput.trim() || isTutorThinking}
+                  disabled={!tutorInput.trim() || isTutorThinking || isQuotaExceeded}
                   onClick={() => handleSendTutorMessage()}
                   className="w-10 h-10 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center disabled:opacity-50 transition-colors cursor-pointer"
                 >

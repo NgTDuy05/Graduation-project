@@ -80,6 +80,16 @@ export class StudyController {
     return this.studyService.saveProgress(userId, lessonId, dto);
   }
 
+  @Get('ai-tutor/quota')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Kiểm tra số lượt hỏi Gia sư AI còn lại trong ngày (FREE: 10 lượt/ngày, PRO: không giới hạn)',
+  })
+  async getAiTutorQuota(@CurrentUser('id') userId: number) {
+    return this.studyService.getAiTutorQuota(userId);
+  }
+
   @Post('ai-tutor')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT-auth')
@@ -88,7 +98,10 @@ export class StudyController {
     description: 'Nhận câu trả lời và gợi ý học tập chuẩn phương pháp sư phạm.',
   })
   @ApiResponse({ status: 200, description: 'Trả lời thành công' })
-  async askTutor(@Body() dto: AskTutorDto) {
-    return this.studyService.askTutor(dto);
+  async askTutor(
+    @CurrentUser('id') userId: number,
+    @Body() dto: AskTutorDto,
+  ) {
+    return this.studyService.askTutor(dto, userId);
   }
 }

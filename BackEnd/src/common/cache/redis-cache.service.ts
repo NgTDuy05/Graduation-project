@@ -7,6 +7,7 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisCacheService.name);
   private client: Redis | null = null;
   private isConnected = false;
+  private readonly memoryCounters = new Map<string, { count: number; expiresAt: number }>();
 
   constructor(private readonly configService: ConfigService) {}
 
@@ -168,6 +169,62 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
         `Redis delByPrefix thất bại (${prefix}): ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  /**
+   * Đọc giá trị bộ đếm số nguyên (dùng cho rate limit / quota hàng ngày)
+   */
+  async getNumber(key: string): Promise<number> {
+    if (this.isReady() && this.client) {
+      try {
+        const val = await this.client.get(key);
+        return val ? Number(val) || 0 : 0;
+      } catch (err) {
+        this.logger.warn(
+          `Redis GET counter thất bại (${key}): ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
+    }
+
+    const mem = this.memoryCounters.get(key);
+    if (!mem || Date.now() > mem.expiresAt) {
+      this.memoryCounters.delete(key);
+      return 0;
+    }
+    return mem.count;
+  }
+
+  /**
+   * Tăng bộ đếm atomic +1 và gắn TTL khi tạo mới (fallback sang RAM nếu Redis tạm mất kết nối)
+   */
+  async incrWithTtl(key: string, ttlSeconds: number): Promise<number> {
+    if (this.isReady() && this.client) {
+      try {
+        const nextVal = await this.client.incr(key);
+        if (nextVal === 1 && ttlSeconds > 0) {
+          await this.client.expire(key, ttlSeconds);
+        }
+        return nextVal;
+      } catch (err) {
+        this.logger.warn(
+          `Redis INCR thất bại (${key}): ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
+    }
+
+    const now = Date.now();
+    const existing = this.memoryCounters.get(key);
+    if (!existing || now > existing.expiresAt) {
+      const next = { count: 1, expiresAt: now + ttlSeconds * 1000 };
+      this.memoryCounters.set(key, next);
+      return 1;
+    }
+    existing.count += 1;
+    return existing.count;
   }
 
   /**

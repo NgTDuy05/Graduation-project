@@ -1,4 +1,4 @@
-import { IsEnum, IsInt, IsOptional, Min } from 'class-validator';
+import { IsEnum, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { PlanType } from '../entities/subscription.entity';
 
@@ -12,5 +12,15 @@ export class UpgradeSubscriptionDto {
   @IsInt()
   @Min(1)
   durationMonths?: number;
+
+  @ApiProperty({
+    example: 'SLPRO-20261207-1234',
+    description: 'Mã tham chiếu giao dịch thanh toán QR (tuỳ chọn)',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  paymentRef?: string;
 }
 

@@ -16,6 +16,8 @@ import {
   Loader2,
   X,
   Calendar,
+  QrCode,
+  ArrowLeft,
 } from 'lucide-react';
 
 interface SubscriptionPanelProps {
@@ -29,6 +31,8 @@ export const SubscriptionPanel: React.FC<SubscriptionPanelProps> = ({ onUpdated 
   const [durationMonths, setDurationMonths] = useState<1 | 12>(1);
   const [isLoading, setIsLoading] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [checkoutOrderRef, setCheckoutOrderRef] = useState<string | null>(null);
+  const [qrImgFailed, setQrImgFailed] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
   );
@@ -54,12 +58,24 @@ export const SubscriptionPanel: React.FC<SubscriptionPanelProps> = ({ onUpdated 
     loadData();
   }, []);
 
-  const handleUpgrade = async () => {
+  const handleStartCheckout = () => {
+    setFeedback(null);
+    setQrImgFailed(false);
+    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+    setCheckoutOrderRef(`SLPRO${durationMonths}M${randomSuffix}`);
+  };
+
+  const handleConfirmQrPayment = async () => {
     setIsProcessing(true);
     setFeedback(null);
     try {
-      const res = await subscriptionService.upgrade('PRO', durationMonths);
+      const res = await subscriptionService.upgrade(
+        'PRO',
+        durationMonths,
+        checkoutOrderRef || undefined,
+      );
       setCurrentSub(res.subscription);
+      setCheckoutOrderRef(null);
       setFeedback({ type: 'success', text: res.message });
       onUpdated?.('PRO');
       await loadData();
@@ -169,8 +185,106 @@ export const SubscriptionPanel: React.FC<SubscriptionPanelProps> = ({ onUpdated 
         </div>
       )}
 
-      {/* Plans Comparison Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      {/* QR Payment Confirmation Step (VietQR Sandbox) */}
+      {checkoutOrderRef ? (
+        <div className="bg-white rounded-3xl p-6 border-2 border-amber-300 shadow-lg space-y-5 animate-fadeIn">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-2">
+              <QrCode className="w-5 h-5 text-amber-600" />
+              <div>
+                <h4 className="font-extrabold text-sm sm:text-base text-slate-900">
+                  Thanh toán QR nâng cấp SmartLearn PRO
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Quét mã VietQR hoặc chuyển khoản đúng nội dung bên dưới để kích hoạt
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCheckoutOrderRef(null)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Quay lại</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 items-center">
+            <div className="flex flex-col items-center justify-center p-4 rounded-2xl bg-slate-50 border border-slate-200">
+              {!qrImgFailed ? (
+                <img
+                  src={`https://img.vietqr.io/image/MB-0987654321-compact2.png?amount=${
+                    durationMonths === 12 ? 699000 : 79000
+                  }&addInfo=${encodeURIComponent(checkoutOrderRef)}&accountName=${encodeURIComponent(
+                    'SMARTLEARN EDUCATION',
+                  )}`}
+                  alt={`Mã QR thanh toán ${checkoutOrderRef}`}
+                  onError={() => setQrImgFailed(true)}
+                  className="w-52 h-52 object-contain rounded-xl bg-white p-2 border border-slate-200"
+                />
+              ) : (
+                <div className="w-52 h-52 rounded-xl bg-white border border-slate-200 flex flex-col items-center justify-center p-4 text-center space-y-2">
+                  <QrCode className="w-20 h-20 text-slate-800" />
+                  <span className="text-[11px] font-mono font-bold text-amber-700">
+                    {checkoutOrderRef}
+                  </span>
+                </div>
+              )}
+              <span className="mt-2 text-[11px] text-slate-400">
+                VietQR Sandbox • Tự động điền số tiền &amp; nội dung
+              </span>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Gói đăng ký:</span>
+                  <span className="font-bold text-slate-900">
+                    SmartLearn PRO ({durationMonths} tháng)
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Số tiền:</span>
+                  <span className="font-black text-amber-700 text-sm">
+                    {(durationMonths === 12 ? 699000 : 79000).toLocaleString('vi-VN')}đ
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Ngân hàng:</span>
+                  <span className="font-bold text-slate-800">MB Bank • 0987654321</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Chủ tài khoản:</span>
+                  <span className="font-bold text-slate-800">SMARTLEARN EDUCATION</span>
+                </div>
+                <div className="flex justify-between items-center pt-1 border-t border-amber-200/70">
+                  <span className="text-slate-500">Nội dung CK:</span>
+                  <span className="font-mono font-black text-blue-700 bg-white px-2 py-0.5 rounded-lg border border-amber-200">
+                    {checkoutOrderRef}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={handleConfirmQrPayment}
+                className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {isProcessing ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4" />
+                )}
+                <span>Tôi đã chuyển khoản — Kích hoạt PRO ngay</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Plans Comparison Grid */
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {plans.map((plan) => {
           const isPlanPro = plan.planType === 'PRO';
           const isCurrent = currentSub?.planType === plan.planType;
@@ -243,14 +357,10 @@ export const SubscriptionPanel: React.FC<SubscriptionPanelProps> = ({ onUpdated 
                   <button
                     type="button"
                     disabled={isProcessing}
-                    onClick={handleUpgrade}
+                    onClick={handleStartCheckout}
                     className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white font-bold text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                   >
-                    {isProcessing ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Zap className="w-4 h-4 fill-white" />
-                    )}
+                    <Zap className="w-4 h-4 fill-white" />
                     <span>
                       {isPro
                         ? `Gia hạn thêm ${durationMonths} tháng PRO`
@@ -276,6 +386,7 @@ export const SubscriptionPanel: React.FC<SubscriptionPanelProps> = ({ onUpdated 
           );
         })}
       </div>
+      )}
 
       {/* History */}
       {history.length > 0 && (

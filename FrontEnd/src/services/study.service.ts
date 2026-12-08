@@ -50,6 +50,20 @@ export const studyService = {
   },
 
   /**
+   * Kiểm tra hạn mức hỏi đáp Gia sư AI trong ngày (FREE: 10 lượt/ngày, PRO: không giới hạn)
+   */
+  async getAiTutorQuota(): Promise<{
+    planType: 'FREE' | 'PRO';
+    isUnlimited: boolean;
+    limit: number | null;
+    used: number;
+    remaining: number | null;
+  }> {
+    const response = await api.get('/study/ai-tutor/quota');
+    return response.data;
+  },
+
+  /**
    * Hỏi đáp Gia sư AI SmartLearn (Gemini AI)
    */
   async askTutor(payload: {
@@ -62,6 +76,13 @@ export const studyService = {
     response: string;
     interactionId?: string;
     poweredByGemini?: boolean;
+    quota?: {
+      planType: 'FREE' | 'PRO';
+      isUnlimited: boolean;
+      limit: number | null;
+      used: number;
+      remaining: number | null;
+    };
   }> {
     const response = await api.post('/study/ai-tutor', payload);
     return response.data;

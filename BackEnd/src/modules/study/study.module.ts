@@ -5,6 +5,7 @@ import { Course, CourseSchema } from './schemas/course.schema';
 import { Lesson, LessonSchema } from './schemas/lesson.schema';
 import { UserProgress, UserProgressSchema } from './schemas/user-progress.schema';
 import { UserStats } from '../users/entities/user-stats.entity';
+import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 import { StudyService } from './study.service';
 import { StudyController } from './study.controller';
 
@@ -16,6 +17,7 @@ import { StudyController } from './study.controller';
       { name: UserProgress.name, schema: UserProgressSchema },
     ]),
     TypeOrmModule.forFeature([UserStats]),
+    SubscriptionsModule,
   ],
   controllers: [StudyController],
   providers: [StudyService],

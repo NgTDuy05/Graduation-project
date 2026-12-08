@@ -149,7 +149,9 @@ export class SubscriptionsService {
     await this.cacheService.del(`subscriptions:user:${userId}`);
 
     return {
-      message: `Kích hoạt gói SmartLearn PRO (${months} tháng) thành công! 🎉`,
+      message: dto.paymentRef
+        ? `Xác nhận giao dịch ${dto.paymentRef} & kích hoạt gói SmartLearn PRO (${months} tháng) thành công! 🎉`
+        : `Kích hoạt gói SmartLearn PRO (${months} tháng) thành công! 🎉`,
       subscription: newSub,
     };
   }

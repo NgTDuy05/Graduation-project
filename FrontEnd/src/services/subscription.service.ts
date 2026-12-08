@@ -38,10 +38,12 @@ export const subscriptionService = {
   async upgrade(
     planType: PlanType,
     durationMonths = 1,
+    paymentRef?: string,
   ): Promise<{ message: string; subscription: UserSubscription }> {
     const res = await api.post('/subscriptions/upgrade', {
       planType,
       durationMonths,
+      ...(paymentRef ? { paymentRef } : {}),
     });
     return res.data;
   },
