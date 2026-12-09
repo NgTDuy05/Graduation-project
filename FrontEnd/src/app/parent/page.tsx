@@ -12,6 +12,11 @@ import {
 import { subscriptionService, PlanType } from '../../services/subscription.service';
 import { SubscriptionModal } from '../../components/subscription/SubscriptionModal';
 import {
+  ProgressAnalyticsChart,
+  ScoreTrendPoint,
+  SubjectBreakdownItem,
+} from '../../components/charts/ProgressAnalyticsChart';
+import {
   HeartHandshake,
   LogOut,
   UserPlus,
@@ -525,6 +530,76 @@ export default function ParentDashboardPage() {
 
               {/* TAB 1: OVERVIEW & STUDY PROGRESS */}
               {activeTab === 'overview' && (
+                <div className="space-y-6">
+                  {(() => {
+                    const attemptPoints: Array<{ ts: number; point: ScoreTrendPoint }> =
+                      overview.examAttempts.map((att, idx) => ({
+                        ts: new Date(att.completedAt).getTime(),
+                        point: {
+                          id: `exam-${att._id || idx}`,
+                          label: `[Thi thử] ${att.examTitle}`,
+                          score: Number(att.score ?? 0),
+                          dateLabel: new Date(att.completedAt).toLocaleDateString('vi-VN', {
+                            day: '2-digit',
+                            month: '2-digit',
+                          }),
+                        },
+                      }));
+
+                    const gradedAssignmentPoints: Array<{
+                      ts: number;
+                      point: ScoreTrendPoint;
+                    }> = overview.assignments
+                      .filter((a) => a.score !== null && a.score !== undefined)
+                      .map((a) => {
+                        const rawDate = a.gradedAt || a.submittedAt || a.deadline;
+                        return {
+                          ts: new Date(rawDate).getTime(),
+                          point: {
+                            id: `asg-${a.id}`,
+                            label: `[Bài tập] ${a.title} (${a.subject})`,
+                            score: Number(a.score ?? 0),
+                            dateLabel: new Date(rawDate).toLocaleDateString('vi-VN', {
+                              day: '2-digit',
+                              month: '2-digit',
+                            }),
+                          },
+                        };
+                      });
+
+                    const mergedPoints = [...attemptPoints, ...gradedAssignmentPoints]
+                      .sort((a, b) => a.ts - b.ts)
+                      .map((x) => x.point);
+
+                    const subjectMap = new Map<string, { sum: number; count: number }>();
+                    overview.assignments
+                      .filter((a) => a.score !== null && a.score !== undefined)
+                      .forEach((a) => {
+                        const cur = subjectMap.get(a.subject) || { sum: 0, count: 0 };
+                        cur.sum += Number(a.score ?? 0);
+                        cur.count += 1;
+                        subjectMap.set(a.subject, cur);
+                      });
+
+                    const subjectBreakdown: SubjectBreakdownItem[] = Array.from(
+                      subjectMap.entries(),
+                    ).map(([subject, stat]) => ({
+                      subject,
+                      avgScore: Number((stat.sum / stat.count).toFixed(2)),
+                      count: stat.count,
+                    }));
+
+                    return (
+                      <ProgressAnalyticsChart
+                        title={`Phân tích xu hướng điểm của ${overview.student.fullName}`}
+                        subtitle="Tổng hợp điểm thi thử & bài tập đã chấm gần nhất (thang điểm 10)"
+                        scorePoints={mergedPoints}
+                        subjectBreakdown={subjectBreakdown}
+                        emptyMessage="Chưa có dữ liệu điểm thi thử hoặc bài tập đã chấm để vẽ biểu đồ xu hướng."
+                      />
+                    );
+                  })()}
+
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   {/* Enrolled Classes */}
                   <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-4">
@@ -617,6 +692,7 @@ export default function ParentDashboardPage() {
                       </div>
                     )}
                   </div>
+                </div>
                 </div>
               )}
 

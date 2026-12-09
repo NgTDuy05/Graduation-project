@@ -9,6 +9,9 @@ import {
   DailyQuest,
   LeaderboardItem,
 } from '../../services/gamification.service';
+import { practiceService } from '../../services/practice.service';
+import { ExamAttempt } from '../../types/practice';
+import { ProgressAnalyticsChart } from '../../components/charts/ProgressAnalyticsChart';
 import {
   Sparkles,
   BookOpen,
@@ -43,15 +46,19 @@ export default function StudentHomePage() {
     return 'Chào buổi tối';
   };
 
+  const [examAttempts, setExamAttempts] = useState<ExamAttempt[]>([]);
+
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [questData, leaderboardData] = await Promise.all([
+        const [questData, leaderboardData, attemptsData] = await Promise.all([
           gamificationService.getDailyQuests(),
           gamificationService.getLeaderboard(5),
+          practiceService.getAttemptsHistory().catch(() => [] as ExamAttempt[]),
         ]);
         setQuests(questData.quests);
         setLeaderboard(leaderboardData);
+        setExamAttempts(Array.isArray(attemptsData) ? attemptsData : []);
       } catch {
         // Fallback placeholder data if backend isn't populated yet
       } finally {
@@ -389,6 +396,28 @@ export default function StudentHomePage() {
               </div>
             </div>
           </div>
+        </section>
+
+        <section className="space-y-4">
+          <ProgressAnalyticsChart
+            title="Xu hướng điểm thi thử của bạn"
+            subtitle="Theo dõi phong độ qua 10 bài thi trắc nghiệm hoàn thành gần nhất"
+            scorePoints={[...examAttempts]
+              .sort(
+                (a, b) =>
+                  new Date(a.completedAt).getTime() - new Date(b.completedAt).getTime(),
+              )
+              .map((att, idx) => ({
+                id: att._id || `${att.examId}-${idx}`,
+                label: att.examTitle || `Đề ${idx + 1}`,
+                score: Number(att.score ?? 0),
+                dateLabel: new Date(att.completedAt).toLocaleDateString('vi-VN', {
+                  day: '2-digit',
+                  month: '2-digit',
+                }),
+              }))}
+            emptyMessage="Bạn chưa hoàn thành bài thi thử nào. Hãy vào Luyện đề & Thi thử để tạo cột mốc điểm đầu tiên!"
+          />
         </section>
       </div>
     </StudentLayout>
