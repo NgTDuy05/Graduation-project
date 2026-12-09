@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -12,8 +13,14 @@ import { GoogleGenAI } from '@google/genai';
 import { Course, CourseDocument } from './schemas/course.schema';
 import { Lesson, LessonDocument } from './schemas/lesson.schema';
 import { UserProgress, UserProgressDocument } from './schemas/user-progress.schema';
+import { TutorMessage, TutorMessageDocument } from './schemas/tutor-message.schema';
 import { SaveProgressDto } from './dto/save-progress.dto';
 import { AskTutorDto } from './dto/ask-tutor.dto';
+import {
+  CreateCourseDto,
+  CreateLessonDto,
+  UpdateLessonDto,
+} from './dto/manage-study.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserStats } from '../users/entities/user-stats.entity';
@@ -37,6 +44,8 @@ export class StudyService implements OnModuleInit {
     private readonly lessonModel: Model<LessonDocument>,
     @InjectModel(UserProgress.name)
     private readonly progressModel: Model<UserProgressDocument>,
+    @InjectModel(TutorMessage.name)
+    private readonly tutorMessageModel: Model<TutorMessageDocument>,
     @InjectRepository(UserStats)
     private readonly userStatsRepository: Repository<UserStats>,
     private readonly configService: ConfigService,
@@ -431,6 +440,275 @@ Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
     };
   }
 
+  private slugify(text: string): string {
+    return text
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+  }
+
+  /**
+   * Giáo viên tạo khoá học mới
+   */
+  async createCourse(dto: CreateCourseDto) {
+    const baseSlug = this.slugify(dto.title).slice(0, 48) || 'course';
+    let slug = baseSlug;
+    const exists = await this.courseModel.findOne({ slug }).lean().exec();
+    if (exists) {
+      slug = `${baseSlug}-${Date.now().toString(36)}`;
+    }
+
+    const course = new this.courseModel({
+      slug,
+      title: dto.title.trim(),
+      subject: dto.subject.trim(),
+      grade: dto.grade,
+      thumbnail:
+        dto.thumbnail?.trim() ||
+        'https://images.unsplash.com/photo-1503676260728-1c00da094a0b?w=600&auto=format&fit=crop&q=80',
+      description:
+        dto.description?.trim() ||
+        `Khoá học ${dto.subject} Lớp ${dto.grade} trên nền tảng SmartLearn.`,
+      totalLessons: 0,
+      chapters: [
+        {
+          chapterId: 'c1',
+          title: dto.chapterTitle?.trim() || 'Chương 1: Kiến thức trọng tâm',
+          order: 1,
+          lessons: [],
+        },
+      ],
+    });
+
+    await course.save();
+    await this.cacheService.delByPrefix('study:courses:');
+    return {
+      message: `Đã tạo khoá học "${course.title}" thành công!`,
+      course,
+    };
+  }
+
+  /**
+   * Giáo viên xoá khoá học và toàn bộ bài giảng thuộc khoá
+   */
+  async deleteCourse(slug: string) {
+    const course = await this.courseModel.findOneAndDelete({ slug }).exec();
+    if (!course) {
+      throw new NotFoundException(`Không tìm thấy khoá học: ${slug}`);
+    }
+
+    const lessons = await this.lessonModel.find({ courseSlug: slug }).select('lessonId').lean().exec();
+    await this.lessonModel.deleteMany({ courseSlug: slug }).exec();
+
+    await Promise.all([
+      this.cacheService.delByPrefix('study:courses:'),
+      this.cacheService.del(`study:course:${slug}`),
+      ...lessons.map((l) => this.cacheService.del(`study:lesson:${l.lessonId}`)),
+    ]);
+
+    return { message: `Đã xoá khoá học "${course.title}" thành công` };
+  }
+
+  /**
+   * Giáo viên thêm bài giảng mới vào khoá học
+   */
+  async createLesson(dto: CreateLessonDto) {
+    const course = await this.courseModel.findOne({ slug: dto.courseSlug }).exec();
+    if (!course) {
+      throw new NotFoundException(`Không tìm thấy khoá học: ${dto.courseSlug}`);
+    }
+
+    const targetChapter =
+      course.chapters.find((c) => c.chapterId === dto.chapterId) ||
+      course.chapters[0];
+
+    if (!targetChapter) {
+      course.chapters.push({
+        chapterId: 'c1',
+        title: 'Chương 1: Kiến thức trọng tâm',
+        order: 1,
+        lessons: [],
+      });
+    }
+    const chapter =
+      course.chapters.find((c) => c.chapterId === dto.chapterId) ||
+      course.chapters[0];
+
+    const lessonId = `${this.slugify(dto.title).slice(0, 36) || 'bai'}-${Date.now().toString(36)}`;
+    const nextOrder = chapter.lessons.length + 1;
+    const durationMinutes = dto.durationMinutes || 20;
+
+    const flashcards = (dto.flashcards || []).map((fc, idx) => ({
+      id: `fc_${Date.now().toString(36)}_${idx + 1}`,
+      term: fc.term.trim(),
+      definition: fc.definition.trim(),
+      example: fc.example?.trim() || '',
+      difficulty: fc.difficulty || 'medium',
+    }));
+
+    const practiceQuestions = (dto.practiceQuestions || []).map((q, idx) => {
+      if (q.correctIndex < 0 || q.correctIndex >= q.options.length) {
+        throw new BadRequestException(`Câu hỏi ${idx + 1}: đáp án đúng không hợp lệ`);
+      }
+      return {
+        id: `q_${Date.now().toString(36)}_${idx + 1}`,
+        question: q.question.trim(),
+        options: q.options.map((o) => o.trim()),
+        correctIndex: q.correctIndex,
+        explanation: q.explanation.trim(),
+      };
+    });
+
+    const lesson = new this.lessonModel({
+      lessonId,
+      courseSlug: dto.courseSlug,
+      chapterId: chapter.chapterId,
+      title: dto.title.trim(),
+      order: nextOrder,
+      theoryContent: dto.theoryContent,
+      videoUrl: dto.videoUrl?.trim() || '',
+      summary: (dto.summary || []).map((s) => s.trim()).filter(Boolean),
+      flashcards,
+      practiceQuestions,
+    });
+
+    await lesson.save();
+
+    chapter.lessons.push({
+      lessonId,
+      title: lesson.title,
+      durationMinutes,
+      order: nextOrder,
+    });
+    course.totalLessons = course.chapters.reduce((sum, ch) => sum + ch.lessons.length, 0);
+    await course.save();
+
+    await Promise.all([
+      this.cacheService.delByPrefix('study:courses:'),
+      this.cacheService.del(`study:course:${dto.courseSlug}`),
+    ]);
+
+    return {
+      message: `Đã thêm bài giảng "${lesson.title}" thành công!`,
+      lesson,
+    };
+  }
+
+  /**
+   * Giáo viên cập nhật nội dung bài giảng
+   */
+  async updateLesson(lessonId: string, dto: UpdateLessonDto) {
+    const lesson = await this.lessonModel.findOne({ lessonId }).exec();
+    if (!lesson) {
+      throw new NotFoundException(`Không tìm thấy bài học: ${lessonId}`);
+    }
+
+    if (dto.title !== undefined) lesson.title = dto.title.trim();
+    if (dto.theoryContent !== undefined) lesson.theoryContent = dto.theoryContent;
+    if (dto.videoUrl !== undefined) lesson.videoUrl = dto.videoUrl.trim();
+    if (dto.summary !== undefined) {
+      lesson.summary = dto.summary.map((s) => s.trim()).filter(Boolean);
+    }
+    if (dto.flashcards !== undefined) {
+      lesson.flashcards = dto.flashcards.map((fc, idx) => ({
+        id: `fc_${Date.now().toString(36)}_${idx + 1}`,
+        term: fc.term.trim(),
+        definition: fc.definition.trim(),
+        example: fc.example?.trim() || '',
+        difficulty: fc.difficulty || 'medium',
+      }));
+    }
+    if (dto.practiceQuestions !== undefined) {
+      lesson.practiceQuestions = dto.practiceQuestions.map((q, idx) => {
+        if (q.correctIndex < 0 || q.correctIndex >= q.options.length) {
+          throw new BadRequestException(`Câu hỏi ${idx + 1}: đáp án đúng không hợp lệ`);
+        }
+        return {
+          id: `q_${Date.now().toString(36)}_${idx + 1}`,
+          question: q.question.trim(),
+          options: q.options.map((o) => o.trim()),
+          correctIndex: q.correctIndex,
+          explanation: q.explanation.trim(),
+        };
+      });
+    }
+
+    await lesson.save();
+
+    const course = await this.courseModel.findOne({ slug: lesson.courseSlug }).exec();
+    if (course) {
+      for (const ch of course.chapters) {
+        const outline = ch.lessons.find((l) => l.lessonId === lessonId);
+        if (outline) {
+          if (dto.title !== undefined) outline.title = lesson.title;
+          if (dto.durationMinutes !== undefined) outline.durationMinutes = dto.durationMinutes;
+        }
+      }
+      await course.save();
+    }
+
+    await Promise.all([
+      this.cacheService.delByPrefix('study:courses:'),
+      this.cacheService.del(`study:course:${lesson.courseSlug}`, `study:lesson:${lessonId}`),
+    ]);
+
+    return {
+      message: `Đã cập nhật bài giảng "${lesson.title}" thành công!`,
+      lesson,
+    };
+  }
+
+  /**
+   * Giáo viên xoá bài giảng
+   */
+  async deleteLesson(lessonId: string) {
+    const lesson = await this.lessonModel.findOneAndDelete({ lessonId }).exec();
+    if (!lesson) {
+      throw new NotFoundException(`Không tìm thấy bài học: ${lessonId}`);
+    }
+
+    const course = await this.courseModel.findOne({ slug: lesson.courseSlug }).exec();
+    if (course) {
+      for (const ch of course.chapters) {
+        ch.lessons = ch.lessons.filter((l) => l.lessonId !== lessonId);
+      }
+      course.totalLessons = course.chapters.reduce((sum, ch) => sum + ch.lessons.length, 0);
+      await course.save();
+    }
+
+    await Promise.all([
+      this.cacheService.delByPrefix('study:courses:'),
+      this.cacheService.del(`study:course:${lesson.courseSlug}`, `study:lesson:${lessonId}`),
+    ]);
+
+    return { message: `Đã xoá bài giảng "${lesson.title}" thành công` };
+  }
+
+  /**
+   * Lấy lịch sử hội thoại Gia sư AI đã lưu theo bài học / đề thi
+   */
+  async getTutorHistory(userId: number, lessonId: string) {
+    if (!lessonId?.trim()) return [];
+    return this.tutorMessageModel
+      .find({ userId, lessonId: lessonId.trim() })
+      .sort({ createdAt: 1 })
+      .limit(60)
+      .lean()
+      .exec();
+  }
+
+  /**
+   * Xoá lịch sử hội thoại Gia sư AI của học sinh cho 1 bài học / đề thi
+   */
+  async clearTutorHistory(userId: number, lessonId: string) {
+    if (!lessonId?.trim()) return { message: 'Không có lịch sử để xoá' };
+    await this.tutorMessageModel.deleteMany({ userId, lessonId: lessonId.trim() }).exec();
+    return { message: 'Đã xoá lịch sử hội thoại Gia sư AI' };
+  }
+
   private getAiTutorDailyContext(userId: number) {
     const now = new Date();
     const dateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
@@ -511,13 +789,48 @@ Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
       'Bạn là Gia sư AI SmartLearn — trợ lý học tập thông minh dành cho học sinh Việt Nam từ lớp 6 đến lớp 12.',
       'Phong cách: ân cần, khích lệ, sư phạm, dễ hiểu, giải thích từng bước rõ ràng bằng tiếng Việt chuẩn mực, xưng hô "thầy/cô" và gọi học sinh là "em".',
       'Định dạng: dùng gạch đầu dòng ngắn gọn, nhấn mạnh ý chính, công thức toán học/khoa học trình bày bằng định dạng LaTeX (kẹp giữa $...$ hoặc $$...$$).',
-      `Bài học hiện tại: "${lessonTitle}".`,
+      `Bài học / Chủ đề hiện tại: "${lessonTitle}".`,
       `Tóm tắt trọng tâm:\n${summaryText}`,
       theoryExcerpt ? `Nội dung lý thuyết tham khảo:\n${theoryExcerpt}` : '',
-      'Nếu học sinh hỏi bài tập hoặc khái niệm, hãy gợi ý phương pháp giải trước khi chốt đáp án, và khuyến khích học sinh tự kiểm tra lại.',
+      dto.contextText?.trim()
+        ? `Chi tiết câu hỏi/bài làm cần giải thích:\n${dto.contextText.trim().slice(0, 2500)}`
+        : '',
+      'Nếu học sinh hỏi bài tập hoặc câu làm sai, hãy phân tích vì sao đáp án đúng chính xác, chỉ ra lỗi sai thường gặp, và gợi ý phương pháp ghi nhớ ngắn gọn.',
     ]
       .filter(Boolean)
       .join('\n\n');
+
+    const saveHistoryTurn = async (payload: {
+      tutorText: string;
+      interactionId?: string;
+      poweredByGemini: boolean;
+    }) => {
+      if (!userId) return;
+      try {
+        await this.tutorMessageModel.insertMany([
+          {
+            userId,
+            lessonId: dto.lessonId,
+            sender: 'user',
+            text: dto.question,
+          },
+          {
+            userId,
+            lessonId: dto.lessonId,
+            sender: 'tutor',
+            text: payload.tutorText,
+            interactionId: payload.interactionId,
+            poweredByGemini: payload.poweredByGemini,
+          },
+        ]);
+      } catch (err) {
+        this.logger.warn(
+          `Không thể lưu lịch sử AI Tutor: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
+    };
 
     if (this.genAI) {
       try {
@@ -536,6 +849,11 @@ Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
         const outputText = interaction.output_text?.trim();
         if (outputText) {
           const updatedQuota = await consumeQuota();
+          await saveHistoryTurn({
+            tutorText: outputText,
+            interactionId: interaction.id,
+            poweredByGemini: true,
+          });
           return {
             tutorName: 'Gia sư SmartLearn AI (Gemini)',
             response: outputText,
@@ -554,26 +872,36 @@ Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:
       }
     }
 
-    // Fallback thông minh theo ngữ cảnh bài học khi chưa cấu hình GEMINI_API_KEY hoặc gặp lỗi tạm thời
+    // Fallback thông minh theo ngữ cảnh bài học / câu hỏi khi chưa cấu hình GEMINI_API_KEY
     const summaryBullets = lesson?.summary?.length
       ? lesson.summary.map((s) => `• ${s}`).join('\n')
-      : '• Xem kỹ phần định nghĩa và các ví dụ mẫu trong mục Lý thuyết.\n• Luyện lại bộ Flashcard để ghi nhớ công thức trọng tâm.';
+      : '• Xem kỹ phần định nghĩa, công thức trọng tâm và điều kiện xác định của bài.\n• So sánh từng đáp án để loại trừ các phương án gây nhiễu.';
+
+    const contextHint = dto.contextText?.trim()
+      ? `\n\n📌 **Phân tích theo dữ kiện câu hỏi em vừa gửi:**\n${dto.contextText.trim().slice(0, 600)}\n\n`
+      : '\n\n';
+
+    const fallbackResponse =
+      `Chào em! Thầy đã nhận được câu hỏi của em về **"${lessonTitle}"**:\n` +
+      `> "${dto.question}"${contextHint}` +
+      `💡 **Trọng tâm cần nắm:**\n${summaryBullets}\n\n` +
+      `📝 **Gợi ý phương pháp giải & ôn tập:**\n` +
+      `1. Xác định rõ giả thiết đề bài và công thức liên quan trước khi tính.\n` +
+      `2. Đối chiếu đáp án đúng với lời giải chi tiết để tránh lặp lại bẫy đề.\n` +
+      `3. Ôn lại thẻ ghi nhớ (Flashcards) hoặc làm lại các câu tương tự.\n\n` +
+      `*(Lưu ý kỹ thuật: Để bật trả lời tự do bằng Google Gemini AI, hãy cấu hình \`GEMINI_API_KEY\` trong file \`BackEnd/.env\`.)*`;
 
     const updatedQuota = await consumeQuota();
+    await saveHistoryTurn({
+      tutorText: fallbackResponse,
+      poweredByGemini: false,
+    });
 
     return {
       tutorName: 'Gia sư SmartLearn AI',
       poweredByGemini: false,
       ...(updatedQuota ? { quota: updatedQuota } : {}),
-      response:
-        `Chào em! Thầy đã nhận được câu hỏi của em về **"${lessonTitle}"**:\n` +
-        `> "${dto.question}"\n\n` +
-        `💡 **Trọng tâm cần nắm trong bài này:**\n${summaryBullets}\n\n` +
-        `📝 **Gợi ý phương pháp học nhanh:**\n` +
-        `1. Đọc kỹ lại các bước phân tích ở mục **1. Lý thuyết** và thử tự giải lại ví dụ minh họa.\n` +
-        `2. Ôn các thẻ ở mục **2. Flashcards** để chắc chắn thuộc định nghĩa & công thức.\n` +
-        `3. Làm thử **3. Bài tập củng cố** rồi kiểm tra lại phần **4. Ôn lỗi sai**.\n\n` +
-        `*(Lưu ý kỹ thuật: Để bật trả lời tự do bằng Google Gemini AI, hãy cấu hình \`GEMINI_API_KEY\` trong file \`BackEnd/.env\`.)*`,
+      response: fallbackResponse,
     };
   }
 }

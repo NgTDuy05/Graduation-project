@@ -48,7 +48,13 @@ import {
   Paperclip,
   User as UserIcon,
   Loader2,
+  Download,
+  Upload,
+  BookOpen,
 } from 'lucide-react';
+import { TeacherCourseManager } from '../../components/teacher/TeacherCourseManager';
+import { exportAssignmentGradesCsv } from '../../utils/csvExport';
+import { parseExamQuestionsInput } from '../../utils/examImport';
 
 interface TeacherOverview {
   totalClasses: number;
@@ -82,8 +88,8 @@ interface DraftQuestion {
 export default function TeacherPortalPage() {
   const { user, logout } = useAuth();
 
-  // Top-level workspace view: classes vs exams
-  const [workspaceMode, setWorkspaceMode] = useState<'classes' | 'exams'>('classes');
+  // Top-level workspace view: classes vs courses vs exams
+  const [workspaceMode, setWorkspaceMode] = useState<'classes' | 'courses' | 'exams'>('classes');
 
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [selectedClass, setSelectedClass] = useState<ClassItem | null>(null);
@@ -184,6 +190,9 @@ export default function TeacherPortalPage() {
   ]);
   const [isCreatingExam, setIsCreatingExam] = useState(false);
   const [examError, setExamError] = useState('');
+  const [isImportExamOpen, setIsImportExamOpen] = useState(false);
+  const [importRawText, setImportRawText] = useState('');
+  const [importError, setImportError] = useState('');
 
   // Subscription state
   const [planType, setPlanType] = useState<PlanType>('FREE');
@@ -663,6 +672,47 @@ export default function TeacherPortalPage() {
     ]);
   };
 
+  const handleParseImportExam = () => {
+    setImportError('');
+    try {
+      const parsed = parseExamQuestionsInput(importRawText);
+      if (parsed.title) setExamTitle(parsed.title);
+      if (parsed.subject) setExamSubject(parsed.subject);
+      if (parsed.grade && parsed.grade >= 6 && parsed.grade <= 12) {
+        setExamGrade(parsed.grade);
+      }
+      if (parsed.durationMinutes && parsed.durationMinutes >= 5) {
+        setExamDuration(parsed.durationMinutes);
+      }
+      if (parsed.description) setExamDesc(parsed.description);
+
+      setExamQuestions(
+        parsed.questions.map((q) => {
+          const opts: [string, string, string, string] = [
+            q.options[0] || '',
+            q.options[1] || '',
+            q.options[2] || '',
+            q.options[3] || '',
+          ];
+          return {
+            question: q.question,
+            options: opts,
+            correctIndex: Math.min(Math.max(q.correctIndex, 0), 3),
+            explanation: q.explanation,
+            difficulty: q.difficulty,
+          };
+        }),
+      );
+
+      setIsImportExamOpen(false);
+      setImportRawText('');
+      setExamError('');
+      setIsCreateExamOpen(true);
+    } catch (err: unknown) {
+      setImportError(err instanceof Error ? err.message : 'Định dạng JSON/CSV không hợp lệ');
+    }
+  };
+
   const handleCreateExam = async (e: React.FormEvent) => {
     e.preventDefault();
     setExamError('');
@@ -674,8 +724,17 @@ export default function TeacherPortalPage() {
 
     for (let i = 0; i < examQuestions.length; i++) {
       const q = examQuestions[i];
-      if (!q.question.trim() || q.options.some((o) => !o.trim()) || !q.explanation.trim()) {
-        setExamError(`Câu ${i + 1}: Vui lòng điền đủ đề bài, 4 đáp án và lời giải.`);
+      const validOpts = q.options.map((o) => o.trim()).filter(Boolean);
+      if (
+        !q.question.trim() ||
+        validOpts.length < 2 ||
+        q.correctIndex < 0 ||
+        q.correctIndex >= validOpts.length ||
+        !q.explanation.trim()
+      ) {
+        setExamError(
+          `Câu ${i + 1}: Vui lòng điền đủ đề bài, ít nhất 2 đáp án, chọn đáp án đúng và lời giải.`,
+        );
         return;
       }
     }
@@ -688,7 +747,10 @@ export default function TeacherPortalPage() {
         grade: examGrade,
         durationMinutes: examDuration,
         description: examDesc.trim(),
-        questions: examQuestions,
+        questions: examQuestions.map((q) => ({
+          ...q,
+          options: q.options.map((o) => o.trim()).filter(Boolean),
+        })),
       });
       setIsCreateExamOpen(false);
       setExamTitle('');
@@ -758,6 +820,18 @@ export default function TeacherPortalPage() {
             >
               <School className="w-3.5 h-3.5" />
               <span>Lớp học & Giảng dạy</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('courses')}
+              className={`px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 transition-all cursor-pointer ${
+                workspaceMode === 'courses'
+                  ? 'bg-white text-indigo-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Bài giảng & Học liệu</span>
             </button>
             <button
               type="button"
@@ -1494,14 +1568,30 @@ export default function TeacherPortalPage() {
                             </p>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => handleViewSubmissions(selectedAssignment)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-semibold text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
-                          >
-                            <RefreshCw className="w-3.5 h-3.5" />
-                            <span>Làm mới</span>
-                          </button>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <button
+                              type="button"
+                              disabled={!submissionsData?.submissions?.length}
+                              onClick={() =>
+                                exportAssignmentGradesCsv(
+                                  selectedAssignment.title,
+                                  submissionsData?.submissions || [],
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer disabled:opacity-40"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Xuất CSV bảng điểm</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleViewSubmissions(selectedAssignment)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-semibold text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              <span>Làm mới</span>
+                            </button>
+                          </div>
                         </div>
 
                         {submissionsData && (
@@ -1646,6 +1736,10 @@ export default function TeacherPortalPage() {
               )}
             </div>
           </div>
+        ) : workspaceMode === 'courses' ? (
+          <div className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 animate-fadeIn">
+            <TeacherCourseManager />
+          </div>
         ) : (
           /* ================================================================ */
           /* MODE 2: NGÂN HÀNG ĐỀ THI TRẮC NGHIỆM (TEACHER EXAM BUILDER) */
@@ -1660,14 +1754,27 @@ export default function TeacherPortalPage() {
                   Tạo và quản lý đề thi thử trực tuyến cho học sinh các khối 6 - 12
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsCreateExamOpen(true)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-md cursor-pointer"
-              >
-                <PlusCircle className="w-4 h-4" />
-                <span>Tạo đề thi mới</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportError('');
+                    setIsImportExamOpen(true);
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white hover:bg-slate-50 text-indigo-700 border border-indigo-200 text-xs sm:text-sm font-bold shadow-xs cursor-pointer"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>Import JSON / CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCreateExamOpen(true)}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-md cursor-pointer"
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  <span>Tạo đề thi mới</span>
+                </button>
+              </div>
             </div>
 
             {isLoadingExams ? (
@@ -2335,6 +2442,101 @@ export default function TeacherPortalPage() {
                   {isCreatingExam ? 'Đang xuất bản đề thi...' : 'Xuất bản đề thi'}
                 </button>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL 6B: IMPORT ĐỀ THI TỪ JSON / CSV */}
+        {isImportExamOpen && (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-2xl w-full shadow-2xl border border-slate-100 space-y-5 animate-scaleUp max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <h3 className="font-bold text-base text-slate-900">
+                  Import câu hỏi đề thi từ JSON / CSV
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setIsImportExamOpen(false)}
+                  className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {importError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-semibold text-rose-700">
+                  {importError}
+                </div>
+              )}
+
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-2">
+                <p className="font-bold text-slate-800">Định dạng hỗ trợ:</p>
+                <p>
+                  • <strong>CSV</strong> (8 cột):{' '}
+                  <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                    question,optionA,optionB,optionC,optionD,correctIndex,explanation,difficulty
+                  </code>{' '}
+                  (cột <code>correctIndex</code> nhận <code>0..3</code> hoặc <code>A..D</code>)
+                </p>
+                <p>
+                  • <strong>JSON</strong>: mảng câu hỏi hoặc object{' '}
+                  <code>{`{ title, subject, grade, durationMinutes, questions }`}</code>
+                </p>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Chọn file .json / .csv</span>
+                    <input
+                      type="file"
+                      accept=".json,.csv,.txt"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const text = await file.text();
+                        setImportRawText(text);
+                        setImportError('');
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setImportRawText(
+                        'question,optionA,optionB,optionC,optionD,correctIndex,explanation,difficulty\n"Giá trị lớn nhất của sin(x) trên R là bao nhiêu?",0,1,2,-1,B,"Vì -1 <= sin(x) <= 1 nên giá trị lớn nhất bằng 1.",easy\n"Đạo hàm của x^2 là gì?",x,2x,x^2,2,1,"Theo công thức (x^n)\' = n*x^(n-1).",easy',
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
+                  >
+                    Chèn dữ liệu mẫu CSV
+                  </button>
+                </div>
+              </div>
+
+              <textarea
+                rows={8}
+                value={importRawText}
+                onChange={(e) => setImportRawText(e.target.value)}
+                placeholder="Dán trực tiếp nội dung JSON hoặc CSV vào đây..."
+                className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl font-mono text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-600"
+              />
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsImportExamOpen(false)}
+                  className="px-4 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={handleParseImportExam}
+                  className="px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md cursor-pointer"
+                >
+                  Phân tích & Chuyển vào trình soạn đề
+                </button>
+              </div>
             </div>
           </div>
         )}

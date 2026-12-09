@@ -25,4 +25,12 @@ export class AskTutorDto {
   @IsOptional()
   @IsString()
   previousInteractionId?: string;
+
+  @ApiProperty({
+    description: 'Ngữ cảnh câu hỏi/đáp án cụ thể (ví dụ câu làm sai trong đề thi hoặc bài tập)',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  contextText?: string;
 }

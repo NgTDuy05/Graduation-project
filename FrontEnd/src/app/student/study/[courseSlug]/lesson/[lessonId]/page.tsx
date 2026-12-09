@@ -21,8 +21,6 @@ import {
   XCircle,
   HelpCircle,
   ChevronRight,
-  Send,
-  Loader2,
   Volume2,
   RefreshCw,
   Trophy,
@@ -30,6 +28,10 @@ import {
   ArrowRight,
   PlayCircle,
 } from 'lucide-react';
+import {
+  AiTutorDrawer,
+  AiTutorAutoPrompt,
+} from '../../../../../../components/study/AiTutorDrawer';
 
 function getVideoInfo(rawUrl?: string): { kind: 'iframe' | 'video'; src: string } | null {
   const url = rawUrl?.trim();
@@ -91,24 +93,7 @@ function LessonDetailContent() {
 
   // AI Tutor Drawer State
   const [isTutorOpen, setIsTutorOpen] = useState(false);
-  const [tutorInteractionId, setTutorInteractionId] = useState<string | undefined>(undefined);
-  const [isGeminiPowered, setIsGeminiPowered] = useState<boolean | null>(null);
-  const [tutorQuota, setTutorQuota] = useState<{
-    planType: 'FREE' | 'PRO';
-    isUnlimited: boolean;
-    limit: number | null;
-    used: number;
-    remaining: number | null;
-  } | null>(null);
-  const [isQuotaExceeded, setIsQuotaExceeded] = useState(false);
-  const [tutorMessages, setTutorMessages] = useState<Array<{ sender: 'user' | 'tutor'; text: string }>>([
-    {
-      sender: 'tutor',
-      text: 'Xin chào em! Thầy là Gia sư SmartLearn AI (Gemini). Em có thắc mắc gì về bài học này cần thầy giải đáp không?',
-    },
-  ]);
-  const [tutorInput, setTutorInput] = useState('');
-  const [isTutorThinking, setIsTutorThinking] = useState(false);
+  const [tutorAutoPrompt, setTutorAutoPrompt] = useState<AiTutorAutoPrompt | null>(null);
 
   useEffect(() => {
     const fetchLesson = async () => {
@@ -154,18 +139,6 @@ function LessonDetailContent() {
       setIsTutorOpen(true);
     }
   }, [searchParams]);
-
-  useEffect(() => {
-    if (user && isTutorOpen) {
-      studyService
-        .getAiTutorQuota()
-        .then((q) => {
-          setTutorQuota(q);
-          setIsQuotaExceeded(!q.isUnlimited && (q.remaining ?? 0) <= 0);
-        })
-        .catch(() => {});
-    }
-  }, [user, isTutorOpen]);
 
   // Handle Complete Theory
   const handleCompleteTheory = async () => {
@@ -247,59 +220,19 @@ function LessonDetailContent() {
     }
   };
 
-  // Handle Ask AI Tutor
-  const handleSendTutorMessage = async (customPrompt?: string) => {
-    const questionText = customPrompt || tutorInput;
-    if (!questionText.trim()) return;
+  // Handle Ask AI Tutor on Wrong Question
+  const handleAskWrongQuestion = (q: Lesson['practiceQuestions'][number]) => {
+    const rightOption = q.options[q.correctIndex] || '';
+    const optionsList = q.options
+      .map((opt, i) => `${String.fromCharCode(65 + i)}. ${opt}`)
+      .join('\n');
 
-    const userMsg = { sender: 'user' as const, text: questionText };
-    setTutorMessages((prev) => [...prev, userMsg]);
-    if (!customPrompt) setTutorInput('');
-    setIsTutorThinking(true);
-
-    try {
-      const res = await studyService.askTutor({
-        lessonId,
-        question: questionText,
-        lessonTitle: lesson?.title,
-        previousInteractionId: tutorInteractionId,
-      });
-      if (res.interactionId) {
-        setTutorInteractionId(res.interactionId);
-      }
-      if (typeof res.poweredByGemini === 'boolean') {
-        setIsGeminiPowered(res.poweredByGemini);
-      }
-      if (res.quota) {
-        setTutorQuota(res.quota);
-        setIsQuotaExceeded(!res.quota.isUnlimited && (res.quota.remaining ?? 0) <= 0);
-      }
-      setTutorMessages((prev) => [
-        ...prev,
-        { sender: 'tutor', text: res.response },
-      ]);
-    } catch (err: unknown) {
-      const error = err as { response?: { status?: number; data?: { message?: string } } };
-      if (error.response?.status === 403) {
-        setIsQuotaExceeded(true);
-        setTutorMessages((prev) => [
-          ...prev,
-          {
-            sender: 'tutor',
-            text:
-              error.response?.data?.message ||
-              'Bạn đã dùng hết 10 lượt hỏi Gia sư AI miễn phí hôm nay. Nâng cấp SmartLearn PRO để hỏi đáp không giới hạn!',
-          },
-        ]);
-      } else {
-        setTutorMessages((prev) => [
-          ...prev,
-          { sender: 'tutor', text: 'Xin lỗi em, hiện tại kết nối gia sư đang bận. Em vui lòng thử lại sau giây lát nhé!' },
-        ]);
-      }
-    } finally {
-      setIsTutorThinking(false);
-    }
+    setTutorAutoPrompt({
+      prompt: `Giải thích chi tiết cho em câu "${q.question}" vì sao đáp án đúng là "${rightOption}" và cách tránh sai sót khi gặp dạng bài này nhé.`,
+      contextText: `Bài học: ${lesson?.title || lessonId}\nCâu hỏi: ${q.question}\nCác lựa chọn:\n${optionsList}\nĐáp án đúng: ${String.fromCharCode(65 + q.correctIndex)}. ${rightOption}\nGiải thích: ${q.explanation}`,
+      nonce: Date.now(),
+    });
+    setIsTutorOpen(true);
   };
 
   if (isLoading) {
@@ -799,6 +732,17 @@ function LessonDetailContent() {
                         <strong className="block text-slate-700">Giải thích:</strong>
                         <MathRenderer content={q.explanation} />
                       </div>
+
+                      <div className="flex justify-end pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleAskWrongQuestion(q)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <Bot className="w-3.5 h-3.5" />
+                          <span>Hỏi AI giải thích câu này</span>
+                        </button>
+                      </div>
                     </div>
                   ))}
               </div>
@@ -816,144 +760,18 @@ function LessonDetailContent() {
           </div>
         )}
 
-        {/* ============================================================ */}
-        {/* DRAWER GIA SƯ AI SMARTLEARN */}
-        {/* ============================================================ */}
-        {isTutorOpen && (
-          <div className="fixed inset-0 z-50 overflow-hidden">
-            {/* Backdrop */}
-            <div
-              onClick={() => setIsTutorOpen(false)}
-              className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity"
-            />
-
-            {/* Sliding Drawer */}
-            <div className="absolute inset-y-0 right-0 max-w-md w-full bg-white shadow-2xl flex flex-col justify-between border-l border-slate-200 animate-slideLeft">
-              {/* Header */}
-              <div className="p-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white flex items-center justify-between shadow-xs">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-2xl bg-white/20 text-white flex items-center justify-center">
-                    <Bot className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-sm flex items-center gap-1.5 flex-wrap">
-                      <span>Gia sư SmartLearn AI</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/20 font-semibold">
-                        {isGeminiPowered === false ? 'Smart Tutor' : 'Gemini AI'}
-                      </span>
-                      {tutorQuota && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-400/90 text-slate-900 font-extrabold">
-                          {tutorQuota.isUnlimited
-                            ? 'PRO • Không giới hạn'
-                            : `Còn ${tutorQuota.remaining ?? 0}/${tutorQuota.limit ?? 10} lượt`}
-                        </span>
-                      )}
-                    </h3>
-                    <p className="text-[11px] text-blue-100">Trợ lý học tập thông minh 24/7</p>
-                  </div>
-                </div>
-
-                <button
-                  onClick={() => setIsTutorOpen(false)}
-                  className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
-
-              {/* Chat Message History */}
-              <div className="flex-1 p-4 overflow-y-auto space-y-3.5 bg-slate-50/50">
-                {tutorMessages.map((msg, i) => (
-                  <div
-                    key={i}
-                    className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
-                  >
-                    <div
-                      className={`max-w-[85%] p-3.5 rounded-2xl text-xs sm:text-sm leading-relaxed ${
-                        msg.sender === 'user'
-                          ? 'bg-blue-600 text-white rounded-br-none whitespace-pre-line'
-                          : 'bg-white border border-slate-200/80 text-slate-800 rounded-bl-none shadow-xs'
-                      }`}
-                    >
-                      {msg.sender === 'user' ? (
-                        msg.text
-                      ) : (
-                        <MathRenderer content={msg.text} />
-                      )}
-                    </div>
-                  </div>
-                ))}
-
-                {isTutorThinking && (
-                  <div className="flex items-center gap-2 p-3 bg-white border border-slate-200 rounded-2xl text-xs text-slate-500 max-w-[70%]">
-                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                    <span>Gia sư đang suy nghĩ câu trả lời...</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Quick Prompt Suggestions */}
-              <div className="p-2.5 bg-white border-t border-slate-100 flex items-center gap-2 overflow-x-auto scrollbar-none text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => handleSendTutorMessage('Tóm tắt bài này trong 3 ý chính')}
-                  className="px-2.5 py-1 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 whitespace-nowrap cursor-pointer"
-                >
-                  💡 Tóm tắt 3 ý
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSendTutorMessage('Cho em 1 ví dụ cụ thể về bài này')}
-                  className="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 whitespace-nowrap cursor-pointer"
-                >
-                  📝 Ví dụ cụ thể
-                </button>
-              </div>
-
-              {/* Quota Exceeded Banner */}
-              {isQuotaExceeded && (
-                <div className="px-4 py-2.5 bg-amber-50 border-t border-amber-200 flex items-center justify-between gap-2 text-xs">
-                  <span className="text-amber-900 font-semibold">
-                    Đã hết lượt miễn phí hôm nay
-                  </span>
-                  <Link
-                    href="/student/subscription"
-                    className="px-3 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold whitespace-nowrap transition-colors"
-                  >
-                    Nâng cấp PRO
-                  </Link>
-                </div>
-              )}
-
-              {/* Input Area */}
-              <div className="p-3 bg-white border-t border-slate-200 flex items-center gap-2">
-                <input
-                  type="text"
-                  value={tutorInput}
-                  disabled={isQuotaExceeded}
-                  onChange={(e) => setTutorInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSendTutorMessage();
-                  }}
-                  placeholder={
-                    isQuotaExceeded
-                      ? 'Nâng cấp SmartLearn PRO để hỏi tiếp...'
-                      : 'Nhập thắc mắc của em...'
-                  }
-                  className="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs sm:text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 transition-all disabled:opacity-60"
-                />
-                <button
-                  type="button"
-                  disabled={!tutorInput.trim() || isTutorThinking || isQuotaExceeded}
-                  onClick={() => handleSendTutorMessage()}
-                  className="w-10 h-10 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center disabled:opacity-50 transition-colors cursor-pointer"
-                >
-                  <Send className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <AiTutorDrawer
+          isOpen={isTutorOpen}
+          onClose={() => setIsTutorOpen(false)}
+          contextId={lessonId}
+          contextTitle={lesson.title}
+          welcomeText="Xin chào em! Thầy là Gia sư SmartLearn AI (Gemini). Em có thắc mắc gì về bài học này cần thầy giải đáp không?"
+          quickPrompts={[
+            'Tóm tắt bài này trong 3 ý chính',
+            'Cho em 1 ví dụ cụ thể về bài này',
+          ]}
+          autoPrompt={tutorAutoPrompt}
+        />
       </div>
     </StudentLayout>
   );

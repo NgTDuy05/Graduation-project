@@ -2,6 +2,8 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
+  Delete,
   Body,
   Param,
   Query,
@@ -17,8 +19,16 @@ import {
 import { StudyService } from './study.service';
 import { SaveProgressDto } from './dto/save-progress.dto';
 import { AskTutorDto } from './dto/ask-tutor.dto';
+import {
+  CreateCourseDto,
+  CreateLessonDto,
+  UpdateLessonDto,
+} from './dto/manage-study.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { UserRole } from '../users/entities/user.entity';
 
 @ApiTags('Học Bài & Bài Giảng (Study Module)')
 @Controller('study')
@@ -80,6 +90,51 @@ export class StudyController {
     return this.studyService.saveProgress(userId, lessonId, dto);
   }
 
+  @Post('courses')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.GIAO_VIEN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Giáo viên tạo khoá học mới' })
+  async createCourse(@Body() dto: CreateCourseDto) {
+    return this.studyService.createCourse(dto);
+  }
+
+  @Delete('courses/:slug')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.GIAO_VIEN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Giáo viên xoá khoá học và các bài giảng thuộc khoá' })
+  async deleteCourse(@Param('slug') slug: string) {
+    return this.studyService.deleteCourse(slug);
+  }
+
+  @Post('lessons')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.GIAO_VIEN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Giáo viên thêm bài giảng mới vào khoá học' })
+  async createLesson(@Body() dto: CreateLessonDto) {
+    return this.studyService.createLesson(dto);
+  }
+
+  @Patch('lessons/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.GIAO_VIEN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Giáo viên cập nhật nội dung bài giảng' })
+  async updateLesson(@Param('id') lessonId: string, @Body() dto: UpdateLessonDto) {
+    return this.studyService.updateLesson(lessonId, dto);
+  }
+
+  @Delete('lessons/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.GIAO_VIEN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Giáo viên xoá bài giảng khỏi khoá học' })
+  async deleteLesson(@Param('id') lessonId: string) {
+    return this.studyService.deleteLesson(lessonId);
+  }
+
   @Get('ai-tutor/quota')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT-auth')
@@ -88,6 +143,28 @@ export class StudyController {
   })
   async getAiTutorQuota(@CurrentUser('id') userId: number) {
     return this.studyService.getAiTutorQuota(userId);
+  }
+
+  @Get('ai-tutor/history')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Lấy lịch sử hội thoại với Gia sư AI theo bài học / ngữ cảnh' })
+  async getAiTutorHistory(
+    @CurrentUser('id') userId: number,
+    @Query('lessonId') lessonId: string,
+  ) {
+    return this.studyService.getTutorHistory(userId, lessonId);
+  }
+
+  @Delete('ai-tutor/history')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Xoá lịch sử hội thoại với Gia sư AI theo bài học / ngữ cảnh' })
+  async clearAiTutorHistory(
+    @CurrentUser('id') userId: number,
+    @Query('lessonId') lessonId: string,
+  ) {
+    return this.studyService.clearTutorHistory(userId, lessonId);
   }
 
   @Post('ai-tutor')

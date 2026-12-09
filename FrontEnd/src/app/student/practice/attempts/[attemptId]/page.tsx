@@ -23,7 +23,12 @@ import {
   X,
   Loader2,
   AlertTriangle,
+  Bot,
 } from 'lucide-react';
+import {
+  AiTutorDrawer,
+  AiTutorAutoPrompt,
+} from '../../../../../components/study/AiTutorDrawer';
 
 export default function AttemptDetailPage() {
   const params = useParams();
@@ -34,6 +39,8 @@ export default function AttemptDetailPage() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [filterMode, setFilterMode] = useState<'all' | 'correct' | 'wrong' | 'unanswered'>('all');
+  const [isTutorOpen, setIsTutorOpen] = useState<boolean>(false);
+  const [tutorAutoPrompt, setTutorAutoPrompt] = useState<AiTutorAutoPrompt | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -94,6 +101,27 @@ export default function AttemptDetailPage() {
 
   const { attempt, analysis } = data;
 
+  const handleAskAiQuestion = (
+    item: AttemptDetailResponse['analysis'][number],
+    qIndex: number,
+  ) => {
+    const pickedText =
+      item.studentChoice !== null && item.studentChoice !== undefined
+        ? `${String.fromCharCode(65 + item.studentChoice)}. ${item.options[item.studentChoice] ?? ''}`
+        : 'Chưa chọn đáp án';
+    const rightText = `${String.fromCharCode(65 + item.correctIndex)}. ${item.options[item.correctIndex] ?? ''}`;
+    const optionsList = item.options
+      .map((opt, i) => `${String.fromCharCode(65 + i)}. ${opt}`)
+      .join('\n');
+
+    setTutorAutoPrompt({
+      prompt: `Giải thích chi tiết cho em vì sao câu "${item.question}" lại có đáp án đúng là "${rightText}" và chỉ ra lỗi sai thường gặp của dạng bài này nhé.`,
+      contextText: `Đề thi: ${attempt.examTitle}\nCâu số ${qIndex + 1}: ${item.question}\nCác lựa chọn:\n${optionsList}\nHọc sinh chọn: ${pickedText}\nĐáp án đúng: ${rightText}\nLời giải gợi ý: ${item.explanation || 'Chưa có'}`,
+      nonce: Date.now(),
+    });
+    setIsTutorOpen(true);
+  };
+
   // Rating label & color
   let ratingLabel = 'Cần cố gắng';
   let ratingColor = 'text-rose-600 bg-rose-50 border-rose-200';
@@ -136,13 +164,27 @@ export default function AttemptDetailPage() {
             <span>Quay lại kho đề thi</span>
           </Link>
 
-          <button
-            onClick={() => router.push(`/student/practice/${attempt.examId}`)}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-2xl text-xs font-bold transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Làm lại đề này</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setTutorAutoPrompt(null);
+                setIsTutorOpen(true);
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-2xl text-xs font-bold transition-colors cursor-pointer"
+            >
+              <Bot className="w-3.5 h-3.5" />
+              <span>Hỏi Gia sư AI</span>
+            </button>
+
+            <button
+              onClick={() => router.push(`/student/practice/${attempt.examId}`)}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-2xl text-xs font-bold transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Làm lại đề này</span>
+            </button>
+          </div>
         </div>
 
         {/* Score & XP Hero Banner */}
@@ -399,12 +441,38 @@ export default function AttemptDetailPage() {
                       )}
                     </div>
                   </div>
+
+                  {!isCorrect && (
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleAskAiQuestion(item, idx)}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        <Bot className="w-4 h-4" />
+                        <span>Hỏi AI giải thích câu này</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
           </div>
         </div>
       </div>
+
+      <AiTutorDrawer
+        isOpen={isTutorOpen}
+        onClose={() => setIsTutorOpen(false)}
+        contextId={`exam:${attempt.examId}`}
+        contextTitle={attempt.examTitle}
+        welcomeText="Xin chào em! Thầy là Gia sư SmartLearn AI. Bấm 'Hỏi AI giải thích câu này' ở câu em làm sai hoặc nhắn câu hỏi bất kỳ về đề thi này để thầy giải thích chi tiết nhé!"
+        quickPrompts={[
+          'Tổng hợp các kiến thức trọng tâm trong đề thi này',
+          'Chỉ ra mẹo tránh bẫy sai thường gặp khi làm dạng đề này',
+        ]}
+        autoPrompt={tutorAutoPrompt}
+      />
     </StudentLayout>
   );
 }

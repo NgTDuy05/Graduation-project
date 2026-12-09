@@ -7,6 +7,23 @@ import {
   SaveProgressPayload,
 } from '../types/study';
 
+export interface AiTutorQuota {
+  planType: 'FREE' | 'PRO';
+  isUnlimited: boolean;
+  limit: number | null;
+  used: number;
+  remaining: number | null;
+}
+
+export interface TutorMessageRecord {
+  _id?: string;
+  sender: 'user' | 'tutor';
+  text: string;
+  interactionId?: string;
+  poweredByGemini?: boolean;
+  createdAt?: string;
+}
+
 export const studyService = {
   /**
    * Lấy danh sách các khoá học
@@ -50,16 +67,118 @@ export const studyService = {
   },
 
   /**
+   * Giáo viên tạo khoá học mới
+   */
+  async createCourse(payload: {
+    title: string;
+    subject: string;
+    grade: number;
+    description?: string;
+    thumbnail?: string;
+    chapterTitle?: string;
+  }): Promise<{ message: string; course: Course }> {
+    const response = await api.post('/study/courses', payload);
+    return response.data;
+  },
+
+  /**
+   * Giáo viên xoá khoá học
+   */
+  async deleteCourse(slug: string): Promise<{ message: string }> {
+    const response = await api.delete(`/study/courses/${slug}`);
+    return response.data;
+  },
+
+  /**
+   * Giáo viên tạo bài giảng mới
+   */
+  async createLesson(payload: {
+    courseSlug: string;
+    chapterId?: string;
+    title: string;
+    durationMinutes?: number;
+    theoryContent: string;
+    videoUrl?: string;
+    summary?: string[];
+    flashcards?: Array<{
+      term: string;
+      definition: string;
+      example?: string;
+      difficulty?: string;
+    }>;
+    practiceQuestions?: Array<{
+      question: string;
+      options: string[];
+      correctIndex: number;
+      explanation: string;
+    }>;
+  }): Promise<{ message: string; lesson: LessonDetailResponse['lesson'] }> {
+    const response = await api.post('/study/lessons', payload);
+    return response.data;
+  },
+
+  /**
+   * Giáo viên cập nhật bài giảng
+   */
+  async updateLesson(
+    lessonId: string,
+    payload: {
+      title?: string;
+      durationMinutes?: number;
+      theoryContent?: string;
+      videoUrl?: string;
+      summary?: string[];
+      flashcards?: Array<{
+        term: string;
+        definition: string;
+        example?: string;
+        difficulty?: string;
+      }>;
+      practiceQuestions?: Array<{
+        question: string;
+        options: string[];
+        correctIndex: number;
+        explanation: string;
+      }>;
+    },
+  ): Promise<{ message: string; lesson: LessonDetailResponse['lesson'] }> {
+    const response = await api.patch(`/study/lessons/${lessonId}`, payload);
+    return response.data;
+  },
+
+  /**
+   * Giáo viên xoá bài giảng
+   */
+  async deleteLesson(lessonId: string): Promise<{ message: string }> {
+    const response = await api.delete(`/study/lessons/${lessonId}`);
+    return response.data;
+  },
+
+  /**
    * Kiểm tra hạn mức hỏi đáp Gia sư AI trong ngày (FREE: 10 lượt/ngày, PRO: không giới hạn)
    */
-  async getAiTutorQuota(): Promise<{
-    planType: 'FREE' | 'PRO';
-    isUnlimited: boolean;
-    limit: number | null;
-    used: number;
-    remaining: number | null;
-  }> {
+  async getAiTutorQuota(): Promise<AiTutorQuota> {
     const response = await api.get('/study/ai-tutor/quota');
+    return response.data;
+  },
+
+  /**
+   * Lấy lịch sử hội thoại Gia sư AI đã lưu
+   */
+  async getAiTutorHistory(lessonId: string): Promise<TutorMessageRecord[]> {
+    const response = await api.get<TutorMessageRecord[]>(
+      `/study/ai-tutor/history?lessonId=${encodeURIComponent(lessonId)}`,
+    );
+    return response.data;
+  },
+
+  /**
+   * Xoá lịch sử hội thoại Gia sư AI
+   */
+  async clearAiTutorHistory(lessonId: string): Promise<{ message: string }> {
+    const response = await api.delete(
+      `/study/ai-tutor/history?lessonId=${encodeURIComponent(lessonId)}`,
+    );
     return response.data;
   },
 
@@ -71,18 +190,13 @@ export const studyService = {
     question: string;
     lessonTitle?: string;
     previousInteractionId?: string;
+    contextText?: string;
   }): Promise<{
     tutorName: string;
     response: string;
     interactionId?: string;
     poweredByGemini?: boolean;
-    quota?: {
-      planType: 'FREE' | 'PRO';
-      isUnlimited: boolean;
-      limit: number | null;
-      used: number;
-      remaining: number | null;
-    };
+    quota?: AiTutorQuota;
   }> {
     const response = await api.post('/study/ai-tutor', payload);
     return response.data;
